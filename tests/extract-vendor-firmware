@@ -961,13 +961,20 @@ refuses "erofs: a sanity check failing after every copy" "the top and bottom spe
 # Its registry files belong to root, as on a real image, so a run as a user
 # sees rdump's ownership notes; a 9 KiB aoc.bin is cut short by a file size
 # limit on debugfs, which reports it and exits 0.
+# Namespace-only fixtures cannot change ownership to an unmapped UID.
+# The stand-in above separately exercises the unprivileged ownership notes.
+registry_uid=0
+if [[ -r /proc/self/uid_map ]] && ! awk '$1 == 0 && $3 > 0 { root=1 } END { exit !root }' /proc/self/uid_map; then
+  registry_uid=$(id -u)
+  echo "# owner of synthetic registry files is UID $registry_uid because UID 0 is unmapped"
+fi
 rm -rf "$t/v2-big"; cp -r "$t/v2" "$t/v2-big"; head -c 9216 /dev/zero | tr '\0' 'a' > "$t/v2-big/firmware/aoc.bin"
 if realdfs=$(command -v debugfs) && mkfs.ext4 -q -F -d "$t/v2" "$t/real.img" 8M >/dev/null 2>&1 &&
    mkfs.ext4 -q -F -d "$t/v2-missing" "$t/real-missing.img" 8M >/dev/null 2>&1 &&
    mkfs.ext4 -q -F -d "$t/v2-big" "$t/real-big.img" 8M >/dev/null 2>&1 &&
    mkfs.ext4 -q -F -d "$t/v2-noprop" "$t/real-noprop.img" 8M >/dev/null 2>&1 &&
-   debugfs -w -R "sif /etc/sensors/registry uid 0" "$t/real.img" >/dev/null 2>&1 &&
-   debugfs -w -R "sif /etc/sensors/registry/fictional_accel.json uid 0" "$t/real.img" >/dev/null 2>&1; then
+   debugfs -w -R "sif /etc/sensors/registry uid $registry_uid" "$t/real.img" >/dev/null 2>&1 &&
+   debugfs -w -R "sif /etc/sensors/registry/fictional_accel.json uid $registry_uid" "$t/real.img" >/dev/null 2>&1; then
   mkdir -p "$t/limited"
   printf '#!/bin/bash\ntrap "" XFSZ\nulimit -f 4\nexec %q "$@"\n' "$realdfs" > "$t/limited/debugfs"
   chmod +x "$t/limited/debugfs"

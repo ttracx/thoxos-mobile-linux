@@ -861,14 +861,24 @@ fn _thermal_hot_at(sys: &Path, max_mc: i64) -> bool {
     false
 }
 
-/// Read the active power-profiles-daemon profile, if available.
+/// Optional telemetry must leave time for ThoxMind's four-second health check.
 async fn _power_profile() -> String {
-    match tokio::process::Command::new("powerprofilesctl")
-        .arg("get")
-        .output()
-        .await
-    {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+    let mut command = tokio::process::Command::new("powerprofilesctl");
+    command.arg("get");
+    _read_power_profile(command, Duration::from_millis(500)).await
+}
+
+async fn _read_power_profile(mut command: tokio::process::Command, budget: Duration) -> String {
+    command.stdin(Stdio::null()).kill_on_drop(true);
+    match tokio::time::timeout(budget, command.output()).await {
+        Ok(Ok(out)) if out.status.success() => {
+            let value = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            if value.is_empty() {
+                "unknown".into()
+            } else {
+                value
+            }
+        }
         _ => "unknown".into(),
     }
 }
@@ -990,6 +1000,32 @@ fn _loadavg() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn _test_power_profile_output() {
+        for (script, expected) in [
+            ("echo balanced", "balanced"),
+            ("echo performance; exit 1", "unknown"),
+            ("exit 0", "unknown"),
+        ] {
+            let mut cmd = tokio::process::Command::new("/bin/sh");
+            cmd.args(["-c", script]);
+            assert_eq!(_read_power_profile(cmd, Duration::from_secs(3)).await, expected);
+        }
+        let missing = tokio::process::Command::new("/nonexistent/thox-test");
+        assert_eq!(_read_power_profile(missing, Duration::from_secs(1)).await, "unknown");
+    }
+
+    #[tokio::test]
+    async fn _test_slow_power_profile_does_not_block_discovery() {
+        let mut slow = tokio::process::Command::new("sleep");
+        slow.arg("10");
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            _read_power_profile(slow, Duration::from_millis(100)),
+        ).await.expect("optional power telemetry blocked the health check");
+        assert_eq!(result, "unknown");
+    }
 
     #[test]
     fn _test_config_boost_flags() {

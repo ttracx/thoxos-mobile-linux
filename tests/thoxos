@@ -3,6 +3,8 @@
 # Off-device contract checks. Use only an empty temporary staging tree.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+python3 -I tests/cheetah-inspect.py
+python3 -I tests/thoxos-session-test.py
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/etc" "$t/usr/lib"
 printf 'NAME="Arch Linux ARM"\nID=archarm\nPRETTY_NAME="Arch Linux ARM"\n' > "$t/usr/lib/os-release"
