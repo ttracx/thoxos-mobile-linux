@@ -5,10 +5,21 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 img=${1:?Usage: tests/thoxos-image ABSOLUTE_IMAGE_PATH}
 [[ -f $img ]] || exit 2
-export PATH=$PATH:/usr/sbin:/sbin
+export PATH=$PATH:/usr/sbin:/sbin LC_ALL=C
 bad() { echo "not ok - ThoxOS image: $*" >&2; exit 1; }
 read_path() { debugfs -R "cat $1" "$img" 2>/dev/null; }
 require() { debugfs -R "stat $1" "$img" 2>/dev/null | grep -c '^Inode:' >/dev/null || bad "missing $1"; }
+arm64() {
+  # Read the whole stream so debugfs cannot exit on SIGPIPE under pipefail.
+  read_path "$1" | python3 -c '
+import sys
+s = sys.stdin.buffer
+h = s.read(64)
+while s.read(1048576):
+    pass
+sys.exit(0 if len(h) == 64 and h[:7] == b"\x7fELF\x02\x01\x01" and h[18:20] == b"\xb7\x00" else 1)
+' || bad "expected an ARM64 ELF at $1"
+}
 manifest=$(read_path /usr/share/omamobile/rootfs/MANIFEST)
 grep -Fx 'product: ThoxOS Mobile (developer preview)' <<<"$manifest" >/dev/null || bad product
 read_path /etc/os-release | grep -cx 'VARIANT_ID=thoxos-mobile' >/dev/null || bad identity
@@ -23,10 +34,25 @@ read_path "$share/theme/backgrounds/portal.png" | cmp -s - packages/thoxos-mobil
 read_path /usr/share/applications/ai.thox.ThoxMind.desktop | grep -cx Exec=thoxmind >/dev/null || bad launcher
 read_path /usr/share/omamobile/shell/plugins/omamobile.home/HomeModel.js | grep -Fc 'ai.thox.ThoxMind' >/dev/null || bad home
 if grep -c '^device: cheetah ' <<<"$manifest" >/dev/null; then
-  require /usr/bin/llama-server
-  require /usr/bin/omamobile-ai
-  require /usr/lib/systemd/system/omamobile-ai.service
-  require /usr/lib/systemd/system/multi-user.target.wants/omamobile-ai.service
+  for f in /usr/bin/{llama-server,omamobile-ai,omamobile-settings,thoxmind}; do
+    debugfs -R "stat $f" "$img" 2>/dev/null | grep -Ec '^Inode: .*Type: regular +Mode: +0755 ' >/dev/null || bad "not executable: $f"
+    if [[ $f != /usr/bin/thoxmind ]]; then arm64 "$f"; fi
+  done
+  read_path /usr/bin/thoxmind | cmp -s - packages/thoxos-mobile/thoxmind || bad 'Qt launcher'
+  require /usr/lib/qt6/qml/QtQuick/Controls/qmldir
+  require /usr/lib/qt6/plugins/platforms/libqwayland.so
+  if grep -q '^ARM64 Qt bindings: .*application-local$' <<<"$manifest"; then
+    for module in PySide6/{QtCore,QtGui,QtQml,QtQuick,QtQuickControls2,QtNetwork} shiboken6/Shiboken; do
+      arm64 "$share/app/$module.abi3.so"
+    done
+  else
+    grep -q '^pyside6 ' <<<"$manifest" || bad 'PySide6 missing from system packages'
+  fi
+  unit=/usr/lib/systemd/system/omamobile-ai.service
+  read_path "$unit" | cmp -s - "packages/omamobile-ai$unit" || bad 'AI service'
+  debugfs -R "stat /usr/lib/systemd/system/multi-user.target.wants/omamobile-ai.service" "$img" 2>/dev/null |
+    grep -Fxc 'Fast link dest: "../omamobile-ai.service"' >/dev/null || bad 'service link'
+  echo "ok - executable ARM64 programs, Qt imports and AI service wiring"
   read_path /etc/omamobile-ai.conf.d/90-thoxos.conf | cmp -s - packages/thoxassist/90-thoxos.conf || bad profile
   read_path /usr/lib/systemd/system/omamobile-ai.service.d/90-thoxos.conf | cmp -s - packages/thoxassist/llama.conf || bad runtime
   target=$(sed -n 's/^MODEL_PATH=//p' packages/thoxassist/90-thoxos.conf)

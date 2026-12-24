@@ -6,11 +6,13 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 destination=${1:?Usage: ./install DESTDIR}
 [[ $destination == /* && $destination != "/" ]] || { echo "Use an absolute staging directory" >&2; exit 1; }
 for program in bin/*; do
+  # Importing a launcher in an offline test can leave Python bytecode here.
+  [[ $program == bin/__pycache__ || $program == *.pyc ]] && continue
   install -Dm755 "$program" "$destination/usr/bin/${program#bin/}"
 done
 while IFS= read -r -d '' file; do
   install -Dm644 "$file" "$destination/usr/share/omamobile/shell/$file"
-done < <(find plugins profile hypr branding -type f -print0)
+done < <(find plugins profile hypr branding -name __pycache__ -prune -o -type f ! -name '*.pyc' -print0)
 # Your own home-screen widgets: the contract, the template Create copies,
 # and examples to copy (never loaded from here).
 install -Dm644 widgets/WIDGETS.md "$destination/usr/share/omamobile/shell/WIDGETS.md"
@@ -18,7 +20,7 @@ install -Dm644 widgets/WIDGETS.md "$destination/usr/share/omamobile/shell/WIDGET
 install -Dm644 widgets/OWL.md "$destination/usr/share/omamobile/shell/OWL.md"
 while IFS= read -r -d '' file; do
   install -Dm644 "$file" "$destination/usr/share/omamobile/shell/widget-${file#widgets/}"
-done < <(find widgets/template widgets/examples -type f -print0)
+done < <(find widgets/template widgets/examples -name __pycache__ -prune -o -type f ! -name '*.pyc' -print0)
 install -Dm644 environment.d/20-omamobile-osk.conf "$destination/usr/lib/environment.d/20-omamobile-osk.conf"
 install -Dm644 environment.d/30-omamobile-screenshot.conf "$destination/usr/lib/environment.d/30-omamobile-screenshot.conf"
 # squeekboard's layouts with our action row (GPL-3.0-or-later, from

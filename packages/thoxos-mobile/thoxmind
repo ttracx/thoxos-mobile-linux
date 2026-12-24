@@ -1,3 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
+# Keep the bindings and the system Qt installation on the same import path.
+# A wheel can otherwise look for Controls in its own empty Qt/qml directory.
+export QML_IMPORT_PATH=/usr/lib/qt6/qml
+export QT_PLUGIN_PATH=/usr/lib/qt6/plugins
 exec /usr/bin/python3 -B /usr/share/omamobile/thoxos/app/main.py "$@"

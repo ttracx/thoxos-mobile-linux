@@ -283,7 +283,13 @@ if [[ $mode == repository ]]; then
   [[ $built_for == "$CODENAME" ]] \
     || die "$images holds images for '${built_for:-an unknown device}', not $CODENAME (run: DEVICE=$CODENAME bin/omamobile images)"
 fi
-for tool in "$FASTBOOT" debugfs dumpe2fs e2fsck img2simg zstd openssl sha256sum lz4 cpio python3 timeout; do
+# Offline verification exits before phone discovery or filesystem staging.
+# Every path that can contact a phone still requires the full tool set.
+required_tools=(sha256sum lz4 cpio python3)
+if ((!verify_only)); then
+  required_tools+=("$FASTBOOT" debugfs dumpe2fs e2fsck img2simg zstd openssl timeout)
+fi
+for tool in "${required_tools[@]}"; do
   command -v "$tool" >/dev/null || die "$tool not found (fastboot, img2simg: android-tools, or fastboot and android-sdk-libsparse-utils on Debian and Ubuntu; debugfs: e2fsprogs; lz4: lz4; cpio: cpio)"
 done
 BOOT_IMAGES=${D[BOOT_IMAGES]:-} UFS_RW=${D[UFS_RW]:-}

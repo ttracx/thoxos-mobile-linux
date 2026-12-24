@@ -56,8 +56,9 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -m 700 "$tmp/gnupg"
-GNUPGHOME=$tmp/gnupg gpg --batch --quiet --no-default-keyring --keyring "$tmp/omamobile.kbx" \
-  --import "$keyring/omamobile.gpg" 2>/dev/null || die "cannot read $keyring/omamobile.gpg"
+# This is a public-key operation. Avoid requiring an agent on fetch-only hosts.
+GNUPGHOME=$tmp/gnupg gpg --batch --quiet --dearmor \
+  < "$keyring/omamobile.gpg" > "$tmp/omamobile.gpg" || die "cannot read $keyring/omamobile.gpg"
 mapfile -t trusted < <(cut -d: -f1 "$keyring/omamobile-trusted" | grep -E '^[0-9A-F]{40}$')
 source tools/lib/signing.sh
 revoked=()
@@ -69,8 +70,8 @@ revoked_lines=$(revoked_list .) || die "$revoked_lines"
 # and not revoked (a subkey's VALIDSIG names its primary last)
 verify() {
   local primary
-  primary=$(gpgv --keyring "$tmp/omamobile.kbx" --status-fd 1 "$1" "$2" 2>/dev/null \
-    | awk '$2 == "VALIDSIG" {print $NF}' | tail -1) || true
+  primary=$(GNUPGHOME=$tmp/gnupg gpgv --keyring "$tmp/omamobile.gpg" --status-fd 1 "$1" "$2" 2>/dev/null \
+    | awk '$2 == "VALIDSIG" {print $NF}' | tail -1) || return 1
   [[ -n $primary && " ${trusted[*]} " == *" $primary "* && " ${revoked[*]} " != *" $primary "* ]]
 }
 

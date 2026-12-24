@@ -1,0 +1,95 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Verify the signed, original Omamobile Pixel 7 Pro 2026.11.24 release.
+#   verify-boot PATH_TO_REPO PATH_TO_EXTRACTED_BUNDLE
+# Run off-device. No network, mounts, root or handset required.
+# Requires gpg, gpgv, Python 3, lz4, cpio, dtc, unpack_bootimg,
+# and pinned OMAMOBILE_TOOLCHAIN AOSP files from tools/toolchain.lock.
+# The original rootfs is outside the bundle and has its own checksum.
+set -euo pipefail
+repo=$(realpath -e "${1:?path to source checkout}")
+bundle=$(realpath -e "${2:?path to original release bundle}")
+tc=$(realpath -e "${OMAMOBILE_TOOLCHAIN:?path to pinned AOSP tools}")
+trust=$repo/packages/omamobile-keyring
+key=20567593566EEEE2DD8864608632C8075EB94673
+release=7.3.0-rc6-omamobile-g00860bdedea4
+test -d "$bundle"
+t=$(mktemp -d)
+trap 'rm -rf -- "$t"' EXIT
+export GNUPGHOME=$t
+export PYTHONDONTWRITEBYTECODE=1
+cd "$bundle"
+echo 'ffbef68167efea549454e721224f0997e665ed6fafb33edc2480f776cd81e350  SHA256SUMS' | sha256sum -c -
+grep -Fxc "$key:4:" "$trust/omamobile-trusted" >/dev/null
+source "$repo/tools/lib/signing.sh"
+revoked=$(revoked_list "$repo")
+if grep -Fx "$key" <<<"$revoked" >/dev/null; then exit 1; fi
+gpg --batch --dearmor <"$trust/omamobile.gpg" >"$t/trust.gpg"
+gpgv --keyring "$t/trust.gpg" --status-fd 1 SHA256SUMS.sig SHA256SUMS >"$t/status"
+grep -E "^\[GNUPG:\] VALIDSIG .* $key$" "$t/status"
+sha256sum -c --strict SHA256SUMS
+cmp device.conf "$repo/device/cheetah/device.conf"
+cmp omamobile.gpg "$trust/omamobile.gpg"
+for name in avb/avbtool.py avb/test/data/testkey_rsa4096.pem; do
+  hash=$(awk -v file="$name" '$1=="b64"&&$2==file{print $3}' "$repo/tools/toolchain.lock")
+  [[ $hash =~ ^[a-f0-9]{64}$ ]]
+  printf '%s  %s\n' "$hash" "$tc/$name" | sha256sum -c -
+done
+for name in boot init_boot vendor_boot vendor_kernel_boot; do
+  unpack_bootimg --boot_img "images/$name.img" --out "$t/$name" >"$t/$name.info"
+  grep -F 'boot image header version: 4' "$t/$name.info"
+done
+for name in boot init_boot; do
+  python3 "$tc/avb/avbtool.py" verify_image --image "images/$name.img" --key "$tc/avb/test/data/testkey_rsa4096.pem"
+  python3 "$tc/avb/avbtool.py" info_image --image "images/$name.img" >"$t/$name.avb"
+  grep -E '^Rollback Index: +1783209600$' "$t/$name.avb"
+  grep -F "com.android.build.$name.security_patch -> '2026-07-05'" "$t/$name.avb"
+done
+grep -Fx "kernel release: $release" MANIFEST
+python3 - "$t" "$release" <<'PY'
+from pathlib import Path
+import hashlib, json, struct, sys, subprocess
+t=Path(sys.argv[1])
+def require(x,why):
+    if not x: raise SystemExit(why)
+meta=json.loads(Path('manifest.json').read_text())
+require(meta['kernel']['release']==sys.argv[2] and meta['device']['codename']=='cheetah','target mismatch')
+for item in meta['files']:
+    f=Path(item['path'])
+    require(f.is_file() and not f.is_symlink() and f.stat().st_size==item['size'],str(f))
+k=subprocess.check_output(['lz4','-dc',t/'boot/kernel'])
+require(k[56:60]==b'ARM\x64' and ('Linux version '+sys.argv[2]+' ').encode() in k,'unexpected kernel release')
+require(hashlib.sha256(k).hexdigest()=='5c41790361ad8cfbca2bd84eed6318bc839d95ea39531a89279b939d20004ebc','unexpected kernel content')
+print('Verified arm64 kernel',sys.argv[2])
+dt=(t/'vendor_kernel_boot/dtb').read_bytes()
+for i in [0x9855001,0x9855000]:
+    magic,length=struct.unpack_from('>II',dt)
+    require(magic==0xd00dfeed and 40<=length<=len(dt),'bad DTB')
+    p=t/'board.dtb'
+    p.write_bytes(dt[:length])
+    dt=dt[length:]
+    def get(typ,node,field):
+        return subprocess.check_output(['fdtget',typ,p,node,field],text=True).split()
+    require(int(get('-tx','/','soc_id')[0],16)==i and get('-ts','/','compatible')[0]=='google,gs201-cheetah','DTB board mismatch')
+    require('rdinit=/init' in get('-ts','/chosen','bootargs'),'missing init')
+    print('Verified cheetah DTB',hex(i))
+require(not dt,'excess bytes in DTB')
+blob=Path('images/dtbo.img').read_bytes()
+magic,total,head,entry,count,offset,page,_,length,start,bid,rev=struct.unpack_from('>12I',blob)
+require((magic,head,entry,count,offset,page,bid,rev)==(0xd7b7ab1e,32,32,1,32,4096,0x30306,0x10000),'bad android dtbo table')
+require(start+length==total<=len(blob) and struct.unpack_from('>I',blob,start)[0]==0xd00dfeed,'bad android overlay')
+print('Verified board overlay',hex(bid),hex(rev))
+PY
+ramdisk=$t/vendor_kernel_boot/vendor_ramdisk00
+echo "59a50477f91ccdfc44e307878a05360fcb20d1539890023dffa7ba2a8e188f2d  $ramdisk" | sha256sum -c -
+lz4 -dc "$ramdisk" > "$t/archive"
+cpio -it --quiet < "$t/archive" > "$t/names"
+if grep -E '(^|/)(authorized_keys|dropbear_.*_host_key|omamobile-nfsroot|omamobile-root-mode)$' "$t/names"; then exit 1; fi
+cpio -i --quiet --to-stdout init < "$t/archive" | cmp "$repo/initramfs/init" -
+mkdir "$t/expected"
+DEVICE=cheetah "$repo/bin/omamobile" initramfs-config "$t/expected" >/dev/null
+for f in "$t/expected"/*; do
+  [[ $(grep -Fxc "etc/${f##*/}" "$t/names") == 1 ]]
+  cpio -i --quiet --to-stdout "etc/${f##*/}" < "$t/archive" | cmp "$f" -
+done
+echo 'Verified release init, UFS allowlist and running-slot guard with fork source.'

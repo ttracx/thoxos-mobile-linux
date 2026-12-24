@@ -6,6 +6,8 @@ pkg=$PWD
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 ./install "$t"
 test -x "$t/usr/bin/thoxmind"
+grep -Fx "export QML_IMPORT_PATH=/usr/lib/qt6/qml" "$t/usr/bin/thoxmind" >/dev/null
+grep -Fx "export QT_PLUGIN_PATH=/usr/lib/qt6/plugins" "$t/usr/bin/thoxmind" >/dev/null
 grep -qx 'Exec=thoxmind' "$t/usr/share/applications/ai.thox.ThoxMind.desktop"
 cd "$t/usr/share/omamobile/thoxos"
 sha256sum -c <<'SUMS'
