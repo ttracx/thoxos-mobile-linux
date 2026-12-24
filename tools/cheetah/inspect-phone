@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Read a first-install candidate already in bootloader fastboot. Never write."""
+import json
+import re
+import subprocess
+import sys
+
+# The keys are the complete getvar allowlist. Never ask for all variables.
+FIELDS = {
+    "is-userspace": {"no"},
+    "product": {"cheetah"},
+    "current-slot": {"a"},
+    "unlocked": {"yes"},
+    "slot-count": {"2", "0x2", "0x02"},
+    "slot-successful:a": {"yes"},
+    "slot-unbootable:a": {"no"},
+    "slot-successful:b": {"yes", "no"},
+    "slot-unbootable:b": {"yes", "no"},
+}
+
+
+class Stop(Exception):
+    """Only constant messages and known field names may leave this process."""
+
+
+def run(*args):
+    try:
+        result = subprocess.run(
+            ["fastboot", *args], stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=5, check=True,
+        )
+        return (result.stdout + b"\n" + result.stderr).decode("ascii")
+    except FileNotFoundError:
+        raise Stop("fastboot unavailable") from None
+    except subprocess.TimeoutExpired:
+        raise Stop("fastboot timeout") from None
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+        raise Stop("fastboot query failed") from None
+
+
+def transport():
+    rows = [s.split() for s in run("devices").splitlines() if s.strip()]
+    if len(rows) != 1 or len(rows[0]) != 2 or rows[0][1] != "fastboot":
+        raise Stop("expected one USB fastboot device")
+    token = rows[0][0]
+    if not re.fullmatch(r"[A-Za-z0-9]{1,64}", token):
+        raise Stop("unsupported transport")
+    return token
+
+
+def sample(token):
+    result = {}
+    for name, allowed in FIELDS.items():
+        output = run("-s", token, "getvar", name)
+        values = []
+        for line in output.splitlines():
+            line = line.strip().removeprefix("(bootloader)").strip()
+            if not line or line.startswith("Finished. Total time:"):
+                continue
+            key, sep, value = line.rpartition(":")
+            if not sep or key != name:
+                raise Stop("unexpected response for " + name)
+            values.append(value.strip())
+        if len(values) != 1 or values[0] not in allowed:
+            raise Stop("missing, ambiguous or unexpected " + name)
+        result[name] = values[0]
+    if result["slot-successful:b"] == result["slot-unbootable:b"] == "yes":
+        raise Stop("conflicting slot B flags")
+    return result
+
+
+def inspect():
+    token = transport()
+    first = sample(token)
+    if transport() != token or sample(token) != first or transport() != token:
+        raise Stop("transport or slot state changed")
+    return first
+
+
+def main(args):
+    if args in (["-h"], ["--help"]):
+        print("Usage: inspect-phone\nRead-only check of one Pixel 7 Pro already in "
+              "bootloader fastboot. No reboot or install. Exit 0 means a stable "
+              "snapshot only. Bootloader version parity, backup and recovery are unverified.")
+        return 0
+    report = {"mode": "read-only", "installation": "hold",
+              "unverified": ["bootloader version parity", "backup", "recovery",
+                             "physical boot", "release signature"]}
+    if args:
+        report["stop"] = "unexpected arguments"
+    else:
+        try:
+            report["snapshot"] = inspect()
+        except Stop as exc:
+            report["stop"] = str(exc)
+    print(json.dumps(report, sort_keys=True))
+    return int("stop" in report)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -5,21 +5,27 @@
 Use the five-image directory and optionally a local, trusted raw ext4 file.
 The latter uses a disposable snapshot, Linux's existing UFS guard, and a
 temporary GPT, then requests the basic systemd target or a serial login
-with --login. No phone, ABL,
-Android firmware, graphics, or Pixel peripherals are simulated.
+with --login. --session supplies temporary firstboot answers to the pinned
+engineering root in the VM only and checks the installed app offscreen.
+No phone, ABL, Android firmware, display or Pixel peripherals are simulated.
 
 Requires Python >= 3.11 with qemu-system-aarch64, unpack_bootimg and lz4
-in PATH. Run as an unprivileged user with no devices connected.
+in PATH. Session mode also requires openssl and temporary disk space for guest RAM.
+Run as an unprivileged user with no devices connected.
 """
 import argparse
+import base64
 import hashlib
 import os
 from pathlib import Path
 import re
+import secrets
+import select
 import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import uuid
 import zlib
 
@@ -68,7 +74,108 @@ def stage_boot(images):
           "unexpected ramdisk")
 
 
-def stage_disk(image):
+# Only the 2026.12.24-thox1 root may receive a temporary firstboot answer.
+# This pin also covers the commands and login service in the guest.
+ROOT_SHA256 = "0dd680756bc5331f75f43215b337315ac76d33c36aae8a84969ab8ff050344bd"
+ANSWER_OFFSET = 40448000
+ANSWER_SHA256 = "e214f532fd37f5e9a47418bd7b45e90dba98492791d6e00ccb191550af657bd4"
+
+
+def firstboot_extents(image, sectors, password):
+    with image.open("rb") as source:
+        source.seek(ANSWER_OFFSET)
+        check(hashlib.sha256(source.read(4096)).hexdigest() == ANSWER_SHA256,
+              "unexpected firstboot placeholder")
+    # Keep both the disposable secret and its hash out of argv and logs.
+    hashed = subprocess.check_output(["openssl", "passwd", "-6", "-stdin"],
+                                     input=password + b"\n").strip()
+    check(re.fullmatch(rb"\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}", hashed),
+          "invalid firstboot password hash")
+    data = (b"USERNAME=thoxqa\nPASSWORD_HASH=" + hashed +
+            b"\nHOSTNAME=thoxos-mobile\nTIMEZONE=UTC\nCREDENTIAL=password\n#")
+    with open("answers.img", "xb") as answers:
+        os.fchmod(answers.fileno(), 0o600)
+        answers.write(data.ljust(4095, b" ") + b"\n")
+    start = ANSWER_OFFSET // 512
+    return (f'RW {start} FLAT "backing.img" 0\n'
+            'RW 8 FLAT "answers.img" 0\n'
+            f'RW {sectors - start - 8} FLAT "backing.img" {start + 8}')
+
+
+FAULTS = ("Kernel panic", "Kernel BUG", "Oops:", "Out of memory: Killed process")
+LOGIN_FAULTS = ("omamobile-ai.service: Failed", "omamobile-ai.service: Main process exited")
+PROBE = Path(__file__).resolve().with_name("thoxos-guest.py")
+
+
+def probe_command():
+    # The only variable input is base64. Split the shell marker so terminal
+    # echo is never evidence, and require Python to exit cleanly first.
+    command = (b"python3 -IB -c 'import base64;exec(base64.b64decode(\""
+               + base64.b64encode(PROBE.read_bytes())
+               + b"\"))' && echo THOX_SESSION_''OK || echo THOX_SESSION_''FAIL")
+    check(len(command) < 4000, "guest test exceeds the serial line limit")
+    return command
+
+
+def check_session(guest, password, timeout):
+    # The serial terminal belongs only to this private, networkless VM.
+    # Keep a bounded buffer. Never print an interactive transcript.
+    end = time.monotonic() + timeout
+    log = bytearray()
+    faults = FAULTS + LOGIN_FAULTS + ("omamobile-firstboot.service: Failed",
+                                      "Login incorrect", "THOX_SESSION_FAIL")
+
+    progress = {
+        b"Welcome to ThoxOS Mobile": "entered ThoxOS Mobile",
+        b"Omamobile first-boot setup": "observed first-boot unit",
+        b"thoxos-mobile login:": "observed serial login prompt",
+        b"Startup finished in": "system startup finished",
+        b"plymouth-start.service: Failed": "warning - boot splash service failed",
+        b"omamobile-mmd.service: Failed": "warning - modem bridge failed",
+        b"NetworkManager-dispatcher.service: Failed": "warning - network dispatcher failed",
+        b"omamobile-boot-success.service: Failed": "warning - no physical slot confirmation",
+    }
+
+    def receive(label):
+        left = end - time.monotonic()
+        check(left > 0 and select.select([guest.stdout], [], [], left)[0],
+              "timeout awaiting " + label)
+        chunk = os.read(guest.stdout.fileno(), 16384)
+        check(chunk, "guest exited awaiting " + label)
+        log.extend(chunk)
+        check(len(log) <= 4 * 1024 * 1024, "excessive serial output")
+        for marker in tuple(progress):
+            if marker in log:
+                print(progress.pop(marker), flush=True)
+        check(not any(m.encode() in log for m in faults),
+              "guest fault during " + label)
+
+    def send(data):
+        guest.stdin.write(data + b"\n")
+        guest.stdin.flush()
+
+    while b"Startup finished in" not in log or b"thoxos-mobile login:" not in log:
+        receive("first boot")
+    boot = bytes(log).decode(errors="replace")
+    report(boot, True, True, quiet=True)
+    print("ok - verified boot, storage guard and serial prompt", flush=True)
+    mark = len(log)
+    send(b"thoxqa")
+    while b"Password:" not in log[mark:]:
+        receive("test account challenge")
+    mark = len(log)
+    send(password)
+    while not any(m in log[mark:] for m in (b"thoxqa@", b"Last login:", b"\x1b[?2004h")):
+        receive("test account shell")
+    mark = len(log)
+    send(probe_command())
+    while b"THOX_SESSION_OK" not in log[mark:]:
+        receive("offscreen ThoxMind")
+    print("ok - signed in as a new user, discovered ThoxAssist and rendered ThoxMind offscreen")
+    print("No handset, graphical login, or inference tested by this command.")
+
+
+def stage_disk(image, password=None):
     # The stock initramfs looks for /sys/block/sda/... with GPT name userdata.
     # Also include a non-allowlisted sentinel partition to exercise the guard.
     with image.open("rb") as source:
@@ -105,8 +212,10 @@ def stage_disk(image):
                                     table).ljust(2048 * 512, b"\0"))
     Path("suffix.img").write_bytes((table + header(total - 1, 1, total - 33)
                                     ).rjust(2048 * 512, b"\0"))
+    root = (firstboot_extents(image, sectors, password) if password else
+            f'RW {sectors} FLAT "backing.img" 0')
     # Only QEMU sees this descriptor. A disposable QEMU snapshot covers all
-    # three extents. The middle one is the exact, unmodified ext4 file.
+    # extents. In session mode one block comes from a separate file.
     Path("snapshot.vmdk").write_text(f"""# Disk DescriptorFile
 version=1
 CID=346eafab
@@ -115,7 +224,7 @@ createType="twoGbMaxExtentFlat"
 
 # Extent description
 RW 2048 FLAT "prefix.img" 0
-RW {sectors} FLAT "backing.img" 0
+{root}
 RW 2048 FLAT "suffix.img" 0
 
 # The Disk Data Base
@@ -123,7 +232,7 @@ ddb.adapterType = "lsilogic"
 """)
 
 
-def report(log, rootfs, login=False):
+def report(log, rootfs, login=False, *, quiet=False):
     log = re.sub(r"\x1b[\]P][^\x1b\n]*\x1b\\", "", log)
     log = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[78M])", "", log)
     log = re.sub(r"Reached target basic\.target\s*[-–]\s*Basic System",
@@ -137,12 +246,12 @@ def report(log, rootfs, login=False):
                     "arch: switching to Arch Linux on /dev/sda1", "running in system mode",
                     "Detected architecture arm64", "Welcome to ThoxOS Mobile",
                     "Reached target Basic System"]
-    faults = ["Kernel panic", "Kernel BUG", "Oops:", "Out of memory: Killed process"]
+    faults = list(FAULTS)
     if login:
         markers += ["Started Omamobile AI supervisor", "Startup finished in",
                     "thoxos-mobile login:"]
-        faults += ["omamobile-ai.service: Failed", "omamobile-ai.service: Main process exited"]
-    for line in log.splitlines():
+        faults.extend(LOGIN_FAULTS)
+    for line in ([] if quiet else log.splitlines()):
         if (any(m in line for m in markers + faults)
                 or "failed" in line.lower() or "Startup finished in" in line):
             # Print selected milestones without terminal escapes or control strings.
@@ -150,21 +259,41 @@ def report(log, rootfs, login=False):
     check(not any(m in log for m in faults), "guest fault")
     missing = [m for m in markers if m not in log]
     check(not missing, "missing serial markers: " + ", ".join(missing))
+    if quiet:
+        return
     milestone = "serial login" if login else ("basic.target" if rootfs else "initramfs")
     print("ok - generic ARM TCG boot through", milestone)
     print("No handset, bootloader, radio, or desktop validation.")
 
 
-def run(qemu, image, timeout, login):
+def run(qemu, image, timeout, login, session=False):
+    password = secrets.token_hex(16).encode() if session else None
     bootargs = "earlycon=pl011,0x09000000 console=ttyAMA0 rdinit=/init loglevel=8 cma=16M"
-    cmd = [qemu, "-machine", "virt,gic-version=3", "-accel", "tcg,thread=single",
-           "-cpu", "cortex-a76", "-smp", "1", "-m", "384M", "-no-user-config",
+    machine = "virt,gic-version=3"
+    accel = "tcg,thread=single"
+    memory = []
+    cpus, ram = "1", "384M"
+    if session:
+        # File-backed RAM in the private temporary directory allows the host
+        # to reclaim pages during the extra provisioning and graphics work.
+        machine += ",memory-backend=vmram"
+        cpus, ram = "2", "640M"
+        memory = ["-object", f"memory-backend-file,id=vmram,size={ram},mem-path=guest.mem,share=on"]
+        accel = "tcg,thread=multi,tb-size=160"
+        # No modem or display exists on virt. Limit this run to the headless
+        # profile. Leave all firstboot and storage checks in place.
+        bootargs += " plymouth.enable=0 systemd.mask=omamobile-mmd.service"
+        print("VM profile - no display splash or modem bridge", flush=True)
+    cmd = [qemu, "-machine", machine, *memory, "-accel", accel,
+           "-cpu", "cortex-a76", "-smp", cpus, "-m", ram, "-no-user-config",
            "-nodefaults", "-display", "none", "-monitor", "none", "-serial",
            "stdio", "-nic", "none", "-no-reboot", "-kernel", "Image",
            "-initrd", "vendor_kernel_boot/vendor_ramdisk00"]
     if image:
-        stage_disk(image)
         before = digest(image)
+        if session:
+            check(before == ROOT_SHA256, "--session requires the exact thox1 raw root")
+        stage_disk(image, password)
         target = "multi-user.target" if login else "basic.target"
         bootargs += (f" omamobile.noresize systemd.unit={target}"
                      " systemd.log_target=console systemd.log_level=info systemd.show_status=1")
@@ -173,14 +302,19 @@ def run(qemu, image, timeout, login):
     else:
         bootargs += " omamobile.initramfs"
     cmd += ["-append", bootargs]
-    with open("serial.log", "wb") as serial:
+    output = subprocess.PIPE if session else open("serial.log", "wb")
+    try:
         with subprocess.Popen(cmd, env=dict(os.environ, TMPDIR=os.getcwd()),
-                              stdin=subprocess.DEVNULL, stdout=serial,
-                              stderr=subprocess.STDOUT) as guest:
+                              stdin=subprocess.PIPE if session else subprocess.DEVNULL,
+                              stdout=output, stderr=subprocess.STDOUT) as guest:
             try:
-                rc = guest.wait(timeout)
-            except subprocess.TimeoutExpired:
-                rc = None
+                if session:
+                    check_session(guest, password, timeout)
+                    return
+                try:
+                    rc = guest.wait(timeout)
+                except subprocess.TimeoutExpired:
+                    rc = None
             finally:
                 if guest.poll() is None:
                     guest.terminate()
@@ -189,9 +323,12 @@ def run(qemu, image, timeout, login):
                     except subprocess.TimeoutExpired:
                         guest.kill()
                         guest.wait()
-    if image:
-        check(before == digest(image), "the original ext4 bytes changed")
-        print("ok - original root bytes unchanged", before)
+    finally:
+        if not session:
+            output.close()
+        if image:
+            check(before == digest(image), "the original ext4 bytes changed")
+            print("ok - original root bytes unchanged", before)
     log = Path("serial.log").read_text(encoding="utf-8", errors="replace")
     if rc not in (None, 0):
         print(ascii(log[-1000:]))
@@ -205,8 +342,15 @@ def main():
     parser.add_argument("--rootfs", type=Path, help="optional trusted raw ext4 file")
     parser.add_argument("--login", action="store_true",
                         help="require the AI service and console login prompt, without logging in")
+    parser.add_argument("--session", action="store_true",
+                        help="provision and test a disposable user in the thox1 VM (requires openssl)")
     parser.add_argument("--timeout", type=int, help="seconds before terminating the VM")
     opts = parser.parse_args()
+    if opts.session:
+        if not opts.rootfs:
+            parser.error("--session requires --rootfs")
+        check(shutil.which("openssl"), "openssl required")
+        opts.login = True
     if opts.login and not opts.rootfs:
         parser.error("--login requires --rootfs")
     if opts.timeout is not None and opts.timeout < 1:
@@ -221,8 +365,8 @@ def main():
         try:
             os.chdir(tmp)
             stage_boot(images)
-            run(qemu, image, opts.timeout or (300 if opts.login else 180 if image else 15),
-                opts.login)
+            default = 1500 if opts.session else 300 if opts.login else 180 if image else 15
+            run(qemu, image, opts.timeout or default, opts.login, opts.session)
         finally:
             os.chdir(old)
 

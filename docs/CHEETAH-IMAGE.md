@@ -39,7 +39,20 @@ The first ARM64 snapshot reached Basic System. A repeat with 384 MiB of VM memor
 
 Three diagnostics remain in the multi-user log. The automatic GPT generator returned status 1 with the guarded synthetic disk. Systemd reported that the upstream wait-online unit is masked. The boot-success service cannot mark a slot in a VM without Android slot metadata or a devinfo partition. Leave that guard and the real slot handling unchanged. These results do not establish slot persistence or peripheral support on a handset.
 
-The offline installer verified the boot set, module release and root checksum. The unsigned installer suite used a simulated phone. The full signing fixtures were blocked because GnuPG could not start a local agent. Retest signing, full distribution builds and updates before release.
+## Installer and packaging checks
+
+The offline installer verified the boot set, module release and root checksum. At `d33bda9d`, the following six suites passed individually with synthetic inputs. The phone was a stand-in. A separate, networkless x86 VM ran GnuPG 2.4.7 for operations requiring an agent. Its signing keys were temporary test fixtures.
+
+| Suite | Checks passed |
+| --- | ---: |
+| `tests/install-phone` | 43 |
+| `tests/install-guided` | 53 |
+| `tests/make-bundle` | 23 |
+| `tests/build-packages-host-tools` | 5 |
+| `tests/stage-boot-files` | 5 |
+| `tests/local-builds` | 20 |
+
+The combined `tests/all` run lost its connection to the GnuPG guest during `local-builds`. The Docker and package repository tests need a host with the Arch container image and `repo-add`. The full run, release signing, updates and recovery still require independent verification.
 
 ## Repeat the offline checks
 
@@ -57,6 +70,7 @@ zstd -d "$root.img.zst" -o "$root.img"
 echo "0dd680756bc5331f75f43215b337315ac76d33c36aae8a84969ab8ff050344bd  $root.img" | sha256sum -c -
 e2fsck -fn "$root.img"
 tests/rootfs-smoke "$root.img" "$root.MANIFEST"
+tests/thoxos-image "$root.img"
 python3 tests/thoxos-qemu.py "$boot/images" --rootfs "$root.img" --login --timeout 300
 ```
 
@@ -69,3 +83,15 @@ tools/cheetah/rebuild-boot "$PWD" "$ORIGINAL" "$PACKAGE_CACHE" "$NEW_OUTPUT"
 ```
 
 Stop on any failed signature, checksum, storage guard or missing boot milestone. Retain the known-good inputs and discard the failed scratch copy. The [release gates](THOXOS-MOBILE.md#release-gates) cover separately approved handset work. Do not use the upstream web installer for this fork.
+
+## Read-only hardware inspection
+
+Use this only when a spare Pixel 7 Pro is **already** at the bootloader fastboot screen. The command needs Python 3.9+ and the Android platform tools on the computer.
+
+```bash
+python3 tools/cheetah/inspect-phone
+```
+
+The tool accepts no device or command arguments. It checks for one USB transport, pins each read to that device, then compares two samples of the product, mode, unlock state, slot count and slot flags. It prints only known field values or a short stop reason. It never reboots, unlocks, switches slots or writes to the phone.
+
+Exit zero means that the observed fields were stable and consistent with the expected starting state on stock slot A. A locked device, missing field, wrong mode, inconsistent reply or disconnect stops the check. Leave the device unchanged. The result always says `"installation": "hold"`. Bootloader version parity, backups, physical boot and recovery are separate [release gates](THOXOS-MOBILE.md#release-gates).
