@@ -110,9 +110,9 @@ PROBE = Path(__file__).resolve().with_name("thoxos-guest.py")
 def probe_command():
     # The only variable input is base64. Split the shell marker so terminal
     # echo is never evidence, and require Python to exit cleanly first.
-    command = (b"python3 -IB -c 'import base64;exec(base64.b64decode(\""
-               + base64.b64encode(PROBE.read_bytes())
-               + b"\"))' && echo THOX_SESSION_''OK || echo THOX_SESSION_''FAIL")
+    command = (b"python3 -IB -c 'import base64,zlib;exec(zlib.decompress(base64.b64decode(\""
+               + base64.b64encode(zlib.compress(PROBE.read_bytes()))
+               + b"\")))' && echo THOX_SESSION_''OK || echo THOX_SESSION_''FAIL")
     check(len(command) < 4000, "guest test exceeds the serial line limit")
     return command
 
@@ -126,10 +126,15 @@ def check_session(guest, password, timeout):
                                       "Login incorrect", "THOX_SESSION_FAIL")
 
     progress = {
-        b"Welcome to ThoxOS Mobile": "entered ThoxOS Mobile",
+        b"ThoxOS Mobile ": "observed ThoxOS Mobile identity",
         b"Omamobile first-boot setup": "observed first-boot unit",
         b"thoxos-mobile login:": "observed serial login prompt",
         b"Startup finished in": "system startup finished",
+        b"THOX_CHECK_ACCOUNT": "checking the new account",
+        b"THOX_CHECK_UI": "checking installed Qt application",
+        b"THOX_CHECK_MODEL": "checking local model discovery",
+        b"THOX_CHECK_RETRY": "warning - first discovery failed, testing one visible Retry",
+        b"THOX_CHECK_FRAME": "checking offscreen rendering",
         b"plymouth-start.service: Failed": "warning - boot splash service failed",
         b"omamobile-mmd.service: Failed": "warning - modem bridge failed",
         b"NetworkManager-dispatcher.service: Failed": "warning - network dispatcher failed",
@@ -165,7 +170,7 @@ def check_session(guest, password, timeout):
         receive("test account challenge")
     mark = len(log)
     send(password)
-    while not any(m in log[mark:] for m in (b"thoxqa@", b"Last login:", b"\x1b[?2004h")):
+    while not any(m in log[mark:] for m in (b"thoxqa@", b"Last login:", b"\x1b[?2004h", b"]133;A", b"$ ")):
         receive("test account shell")
     mark = len(log)
     send(probe_command())
@@ -272,20 +277,19 @@ def run(qemu, image, timeout, login, session=False):
     machine = "virt,gic-version=3"
     accel = "tcg,thread=single"
     memory = []
-    cpus, ram = "1", "384M"
+    ram = "384M"
     if session:
         # File-backed RAM in the private temporary directory allows the host
         # to reclaim pages during the extra provisioning and graphics work.
         machine += ",memory-backend=vmram"
-        cpus, ram = "2", "640M"
+        ram = "640M"
         memory = ["-object", f"memory-backend-file,id=vmram,size={ram},mem-path=guest.mem,share=on"]
-        accel = "tcg,thread=multi,tb-size=160"
+        accel = "tcg,thread=single,tb-size=224"
         # No modem or display exists on virt. Limit this run to the headless
         # profile. Leave all firstboot and storage checks in place.
         bootargs += " plymouth.enable=0 systemd.mask=omamobile-mmd.service"
-        print("VM profile - no display splash or modem bridge", flush=True)
     cmd = [qemu, "-machine", machine, *memory, "-accel", accel,
-           "-cpu", "cortex-a76", "-smp", cpus, "-m", ram, "-no-user-config",
+           "-cpu", "cortex-a76", "-smp", "1", "-m", ram, "-no-user-config",
            "-nodefaults", "-display", "none", "-monitor", "none", "-serial",
            "stdio", "-nic", "none", "-no-reboot", "-kernel", "Image",
            "-initrd", "vendor_kernel_boot/vendor_ramdisk00"]
@@ -365,7 +369,10 @@ def main():
         try:
             os.chdir(tmp)
             stage_boot(images)
-            default = 1500 if opts.session else 300 if opts.login else 180 if image else 15
+            if opts.session:
+                print("VM profile - no display splash or modem bridge", flush=True)
+            # The firstboot unit alone allows 45 minutes before systemd fails it.
+            default = 3600 if opts.session else 300 if opts.login else 180 if image else 15
             run(qemu, image, opts.timeout or default, opts.login, opts.session)
         finally:
             os.chdir(old)

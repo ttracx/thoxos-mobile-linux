@@ -2,7 +2,7 @@
 
 **2026.12.24-thox1 · 0.1.1 · cheetah · ARM64**
 
-The Pixel kernel and its initramfs mounted the ThoxOS root and reached the `thoxos-mobile login:` console prompt under QEMU. This is an unsigned engineering image. A real Pixel bootloader, display, first login and recovery remain untested. Keep it off daily-use phones. Installation erases user data and upstream reports that emergency calling does not work.
+The Pixel kernel and initramfs mounted the ThoxOS root under QEMU. A temporary user signed in through the serial console. ThoxMind rendered its start screen offscreen after a second model check. This is an unsigned engineering image. The physical Pixel bootloader, display, login and recovery remain untested. Keep it off daily-use phones. Installation erases user data and upstream reports that emergency calling does not work.
 
 ## Image identity
 
@@ -24,7 +24,7 @@ The upstream signature covers the original release. The five boot images were re
 
 The builder verified the upstream root, then staged the package install outputs on a disposable ext4 copy with debugfs. It recorded the local files and dependencies in the package database with validation set to none. It applied the THOX identity, changed the hostname and rebuilt the manifest. The checks covered all 411 staged paths, ownership, symlink targets, target executables, the first-boot placeholders, enabled services, the model checksum and a read-only five-pass e2fsck. Decompressing the result reproduced the raw bytes.
 
-The six components are Settings 0.1.9, shell 0.2.187, the 0.1.2 AI supervisor, CPU llama.cpp at `98d67c8`, ThoxAssist at `911e45c` and ThoxOS Mobile 0.1.1. The llama.cpp build uses ARMv8.2-A with dot product and FP16. Settings links against the image's Qt 6.12.0. The image uses Python 3.14 with application-local AArch64 bindings and system Qt plugins. The normal [local build](THOXOS-MOBILE.md#prepare-a-local-arm64-build) uses the distribution's PySide6 package. Avoid mixing the two or applying stable-channel package upgrades. The latter have not been qualified for this overlay.
+The six archived components are Settings 0.1.9, shell 0.2.187, the 0.1.2 AI supervisor, CPU llama.cpp at `98d67c8`, ThoxAssist at `911e45c` and ThoxOS Mobile 0.1.1. The llama.cpp build uses ARMv8.2-A with dot product and FP16. Settings links against the image's Qt 6.12.0. The image uses Python 3.14 with application-local AArch64 bindings and system Qt plugins. The normal [local build](THOXOS-MOBILE.md#prepare-a-local-arm64-build) uses the distribution's PySide6 package. Avoid mixing the two or applying stable-channel package upgrades. The latter have not been qualified for this overlay.
 
 | Python wheel input | SHA-256 |
 | --- | --- |
@@ -35,9 +35,25 @@ ARM64 user-mode emulation passed Settings `--check`, seven Rust tests and three 
 
 ## Boot results and limits
 
-The first ARM64 snapshot reached Basic System. A repeat with 384 MiB of VM memory took 120.864 seconds. A multi-user boot started the Omamobile AI supervisor, finished systemd startup in 141.531 seconds and displayed the ThoxOS console login prompt. No credentials were installed. The first-boot unit skipped provisioning because the image still held empty answer placeholders. A serial prompt does not establish successful login or graphics.
+The first ARM64 snapshot reached Basic System. A repeat with 384 MiB of VM memory took 120.864 seconds. A multi-user boot started the Omamobile AI supervisor, finished systemd startup in 141.531 seconds and displayed the ThoxOS console login prompt. That run used the empty first-boot placeholders and created no user. A serial prompt does not establish successful login or graphics.
 
 Three diagnostics remain in the multi-user log. The automatic GPT generator returned status 1 with the guarded synthetic disk. Systemd reported that the upstream wait-online unit is masked. The boot-success service cannot mark a slot in a VM without Android slot metadata or a devinfo partition. Leave that guard and the real slot handling unchanged. These results do not establish slot persistence or peripheral support on a handset.
+
+### Provisioning test
+
+A separate, single-core test with 384 MiB of guest RAM and temporary answers reached a login prompt. The boot splash process crashed, the modem bridge repeatedly timed out, the network dispatcher timed out and wireless regulatory setup failed. We stopped that attempt before a user could sign in. This generic virtual board has neither a Pixel display nor a modem. The results leave those failures open for hardware investigation.
+
+A two-core headless run reached the login prompt and timed out after 25 minutes during provisioning. The source filesystem still matched the pinned digest. The headless `--session` profile uses a single virtual core, 640 MiB of file-backed RAM and no network interface. Its kernel command line disables Plymouth and masks the modem bridge only for this run. It keeps the original initramfs, storage guard, account setup and AI service. These VM settings do not change the image or device configuration.
+
+In the isolated single-core run, the image created a temporary user, completed startup, accepted the password and removed the answer file. The user had the password lock settings and both firstboot and the AI supervisor were active. Only the Android slot confirmation unit remained failed when the test inspected systemd. Settings passed `--check`.
+
+The first model check failed on two cold starts. In a live session we then queried the supervisor. The two health reads took 2.387 and 2.997 seconds. The model catalog and properties each returned in under 10 ms. The next application check discovered ThoxAssist-0.8B, and the installed QML rendered a 390 × 780 window. The PNG captured in the VM has SHA-256 `158191f0032ba3ffc8edb5600ca4dc16a736e7e690ac6f041f414df9f6cc5b10`. The raw filesystem digest did not change. This tests the Qt app offscreen. The graphical login manager, physical display, touch and text generation on a booted handset remain untested.
+
+### Supervisor follow-up
+
+The archived thox1 image contains supervisor 0.1.2. Its health route waits for the optional power-profile helper without a deadline. In a separate controlled test, an eight-second delay in that helper caused the packaged ARM64 supervisor to miss the client's four-second deadline. This reproduces a failure mode seen at first launch. It does not prove the precise cause of each failed cold check.
+
+The 0.1.3 source limits the power-profile query to 500 ms, stops a delayed helper and returns `unknown` for that field. The same client found the model in 0.68 seconds under the injected delay with the new ARM64 test build. Nine supervisor tests passed under ARM64 user-mode emulation. Under the same injected delay the Linux Qt client completed two local generations with the patched ARM64 service, the ARM64 llama-server and the verified model. The reply preserved the prototype bench test and changed the requested time from 3 PM to 4 PM. These timings describe the test environment only. The original archive is unchanged. Rebuild and verify the complete image before any device release.
 
 ## Installer and packaging checks
 
@@ -52,7 +68,9 @@ The offline installer verified the boot set, module release and root checksum. A
 | `tests/stage-boot-files` | 5 |
 | `tests/local-builds` | 20 |
 
-The combined `tests/all` run lost its connection to the GnuPG guest during `local-builds`. The Docker and package repository tests need a host with the Arch container image and `repo-add`. The full run, release signing, updates and recovery still require independent verification.
+The combined `tests/all` run lost its connection to the GnuPG guest during `local-builds`. A follow-up guided run timed out after 39 checks. The complete, standalone run above passed all 53. The Docker and package repository tests need a host with the Arch container image and `repo-add`. The full run, release signing, updates and recovery still require independent verification.
+
+The initramfs installer suite passed 13 checks. In a single-user namespace that cannot represent UID 0, the synthetic vendor registry fixture now uses the test user. The real extractor is unchanged. Its 94 applicable tests passed, with the optional FAT case skipped. The separate first-boot harness and read-only inspection suites passed seven and eight tests respectively.
 
 ## Repeat the offline checks
 
@@ -75,6 +93,16 @@ python3 tests/thoxos-qemu.py "$boot/images" --rootfs "$root.img" --login --timeo
 ```
 
 The validator pins all five images, extracts the kernel and ramdisk and starts a generic virt board without networking. It maps a snapshot of the root as a synthetic GPT userdata partition. A sentinel partition must become read-only while userdata stays writable. The original image hash must remain unchanged. QEMU uses a smaller contiguous memory allocation for this test. It skips board-specific display setup and the physical bring-up probe. Omit `--login` to stop at the basic target. Supplying just the images directory tests the initramfs only.
+
+To exercise the additional headless profile, use OpenSSL with `passwd -6` support and a private temporary directory with 2 GB free. Run from this checkout. The original archive predates the session test.
+
+```bash
+python3 -I tests/thoxos-session-test.py
+python3 -I tests/cheetah-inspect.py
+python3 -I tests/thoxos-qemu.py "$boot/images" --rootfs "$root.img" --session --timeout 3600
+```
+
+The first-boot service has a 45-minute timeout. Allow up to an hour for the entire VM check. The helper accepts only the raw filesystem digest above for this mode. It verifies the 4 KiB placeholder and maps a substitute block into the VM snapshot. The test password is generated for one run. The helper checks the storage guard, waits for systemd startup, signs in through the serial console and checks the ordinary user's password settings, local AI discovery and offscreen Qt window. If discovery fails, the test reports the failure and tries the visible Retry control once. A successful retry still leaves the initial failure in the output. Each successful run must finish with the original raw filesystem checksum. No prompt is sent for text generation in this profile.
 
 To rebuild the boot images, use the extracted **original** release directory with signed SHA256SUMS, the two package archives named in [rebuild-boot](../tools/cheetah/rebuild-boot) and their detached signatures. Supply the pinned AOSP toolchain in OMAMOBILE_TOOLCHAIN, GnuPG, gpgv and the device-tree utilities. The destination must be new.
 

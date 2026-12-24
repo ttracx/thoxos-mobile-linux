@@ -4,7 +4,7 @@
 
 ThoxOS Mobile puts ThoxMind on the home screen alongside Phone, Messages and Camera. Ask it to draft a reply, refine the wording or build a checklist. ThoxAssist runs locally through the existing Omamobile AI service. The app keeps the conversation in memory and leaves sending the message to you.
 
-**Engineering image 2026.12.24-thox1.** The Pixel kernel, initramfs and ThoxOS filesystem reached the console login prompt in [ARM64 emulation](docs/CHEETAH-IMAGE.md). The modified image is unsigned. Physical boot and recovery remain unverified. The upstream installer erases user data and upstream reports that emergency calls do not work. Keep a separate emergency phone. Do not use the upstream web installer to try this fork.
+**Engineering image 2026.12.24-thox1.** We signed in through the serial console in [ARM64 emulation](docs/CHEETAH-IMAGE.md). ThoxMind rendered its start screen offscreen after a second model check. The archive contains AI supervisor 0.1.2. The source adds a 0.1.3 fix for slow health checks. The modified image is unsigned. Physical boot and recovery remain unverified. The upstream installer erases user data and upstream reports that emergency calls do not work. Keep a separate emergency phone. Do not use the upstream web installer to try this fork.
 
 ## Start here
 

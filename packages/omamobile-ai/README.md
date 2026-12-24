@@ -11,6 +11,8 @@ the USB address is the right bind for the laptop link.
 
 ## How it works
 
+The health endpoint gives optional power-profile telemetry 500 ms. If the helper stalls, exits with an error or supplies no value, the supervisor reports `unknown` and continues serving the model status.
+
 The daemon serves:
 
 * `GET /health` — device status, battery, memory, load average, model state
