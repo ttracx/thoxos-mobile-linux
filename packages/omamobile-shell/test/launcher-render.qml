@@ -88,6 +88,7 @@ ShellRoot {
     if (launcher.screenInfo !== undefined) launcher.screenInfo = { width: s.w, height: s.h }
     Qt.callLater(function() {
       launcher.open("{}")
+      launcher.agentId = s.agent || ""
       launcher.query = s.query || ""
       settle.restart()
     })

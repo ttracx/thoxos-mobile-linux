@@ -3,7 +3,7 @@
 pkgname=omamobile-shell
 pkgver=$(cat "${startdir:-.}/version")
 pkgrel=1
-pkgdesc="Omamobile's phone profile for the Omarchy shell: status bar, quick settings, launcher"
+pkgdesc="ThoxOS Mobile shell based on Omamobile: home, status bar, quick settings and launcher"
 arch=(any)
 url="https://github.com/omamobile/omamobile"
 license=(MIT GPL-3.0-or-later)  # GPL: the squeekboard layout

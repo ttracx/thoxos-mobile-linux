@@ -12,15 +12,9 @@ import "LauncherModel.js" as LauncherModel
 import "Readable.js" as Readable
 import "DrawerLink.js" as DrawerLink
 
-// The phone's home surface, after Omalauncher: one bar at the bottom of the
-// screen that is app search, app grid and coding-agent prompt at once.
-//
-// Collapsed, it is a dock holding a single search pill. Tapping it raises the
-// app drawer with the input focused. Typing filters the grid; text that reads
-// like a sentence (or matches no app) offers "Ask <agent>" (the user's
-// Omarchy default agent) instead, and Enter
-// takes whichever is on top: the first app, or a terminal running the agent
-// with the text as its first prompt.
+// On ThoxOS Mobile the home row opens local ThoxMind directly. The
+// drawer searches apps. Enter cannot send search text to a coding agent.
+// That separate route names the chosen agent and asks before sending.
 //
 // Apps come from Omarchy's application library (services/AppLibrary.qml: the
 // same entries, hidden-entry filters, icons and launch path as the Omarchy
@@ -107,7 +101,7 @@ Item {
 
   // ---------------------------------------------------------------- results
 
-  readonly property bool promptMode: LauncherModel.looksLikePrompt(query, apps.length, sentenceWords)
+  readonly property bool promptMode: hasAgent && LauncherModel.looksLikePrompt(query, apps.length, sentenceWords)
   readonly property bool hasQuery: query.trim().length > 0
 
   function refreshApps() {
@@ -180,11 +174,9 @@ Item {
     return "ok"
   }
 
-  // Enter: the agent when the text reads as a prompt, else the top app.
+  // A search miss (including a voice search) never leaves the drawer.
   function activate() {
-    if (!hasQuery) return
-    if (promptMode || apps.length === 0) askAgent(query)
-    else launchApp(apps[0])
+    if (hasQuery && apps.length) launchApp(apps[0])
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -468,7 +460,7 @@ Item {
           anchors.fill: parent
           anchors.margins: Style.spacing.xxl
           anchors.bottomMargin: root.dockBottomMargin
-          placeholder: (root.hasAgent ? "Search apps or ask " + root.agentName + "…" : "Search apps…")
+          placeholder: "Search apps"
           onTapped: root.expand()
           // Hold: the voice bar, as a hold on the pill over an app.
           onHeld: root.voiceHold()
@@ -908,6 +900,17 @@ Item {
           font.pixelSize: Style.font.subtitle
           font.bold: true
         }
+
+        Text {
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          visible: implicitWidth < (parent.width - handle.width) / 2
+          textFormat: Text.PlainText
+          text: "ThoxOS Mobile"
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: Style.font.family
+          font.pixelSize: Readable.px(Style.font.caption)
+        }
       }
 
       // ---------- The handle: a pill centred at the top, as the home pill
@@ -958,7 +961,6 @@ Item {
         cellWidth: Math.floor(width / root.drawerColumns(width))
         cellHeight: Math.max(96, Style.space(100))
         model: root.apps
-        opacity: root.promptMode ? 0.5 : 1
 
         delegate: AppCell {
           required property var modelData
@@ -966,7 +968,7 @@ Item {
           width: grid.cellWidth
           height: grid.cellHeight
           entry: modelData
-          highlighted: index === 0 && root.hasQuery && !root.promptMode
+          highlighted: index === 0 && root.hasQuery
           onTapped: root.launchApp(modelData)
           onHeld: root.addToHome(modelData)
         }
@@ -982,22 +984,44 @@ Item {
         font.pixelSize: Style.font.body
       }
 
-      // ---------- Ask the agent
+      // ---------- Optional terminal agent, separate from local chat
       BorderSurface {
         id: askRow
         objectName: "askRow"
-        visible: root.hasQuery
+        visible: root.hasQuery && root.hasAgent && root.promptMode
+        readonly property bool confirming: confirmTimer.running
+        Accessible.role: Accessible.Button
+        Accessible.name: askTitle.text + ". " + askNote.text
+        Accessible.onPressAction: requestAgent()
+
+        // A selection covers exactly this agent and this query. Nothing is
+        // sent when the row changes, closes or times out.
+        Timer { id: confirmTimer; interval: 8000 }
+        Connections {
+          target: root
+          function onQueryChanged() { confirmTimer.stop() }
+          function onAgentIdChanged() { confirmTimer.stop() }
+        }
+        onVisibleChanged: if (!visible) confirmTimer.stop()
+        function requestAgent() {
+          if (!visible || !root.opened) return
+          if (confirming) {
+            confirmTimer.stop()
+            root.askAgent(root.query)
+          } else confirmTimer.start()
+        }
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: inputRow.top
         anchors.leftMargin: Style.spacing.xxl
         anchors.rightMargin: Style.spacing.xxl
         anchors.bottomMargin: Style.spacing.lg
-        height: Math.max(root.touch, Style.space(52))
+        height: Math.max(root.touch, Style.space(56), askDetails.implicitHeight + 2 * Style.spacing.md)
         radius: Style.cornerRadius
         color: askTouch.pressed ? Style.pressedFillFor(root.foreground, Commons.Color.accent)
-          : root.promptMode ? Commons.Color.menu.selectedBackground : "transparent"
-        borderSpec: root.promptMode
+          : confirming ? Commons.Color.menu.selectedBackground : "transparent"
+        borderSpec: confirming
           ? Border.flat(Commons.Color.accent, Math.max(1, Style.normalBorderWidth))
           : Border.controlSpec("normal", root.foreground, Commons.Color.accent)
 
@@ -1031,18 +1055,20 @@ Item {
         }
 
         Column {
+          id: askDetails
           anchors.left: askIcon.right
           anchors.leftMargin: Style.spacing.xl
-          anchors.right: askEnter.left
-          anchors.rightMargin: Style.spacing.lg
+          anchors.right: parent.right
+          anchors.rightMargin: Style.spacing.xl
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.spacing.xxs
 
           Text {
+            id: askTitle
             width: parent.width
             textFormat: Text.PlainText
-            text: root.hasAgent ? "Ask " + root.agentName : "Choose your agent"
-            color: root.promptMode ? Commons.Color.menu.selectedText : root.foreground
+            text: (askRow.confirming ? "Confirm send to " : "Ask ") + root.agentName
+            color: askRow.confirming ? Commons.Color.menu.selectedText : root.foreground
             font.family: Style.font.family
             font.pixelSize: Style.font.subtitle
             font.bold: true
@@ -1050,33 +1076,20 @@ Item {
           }
 
           Text {
+            id: askNote
             width: parent.width
             textFormat: Text.PlainText
-            text: root.query.trim()
+            text: "This coding agent may send text off this phone."
             color: Qt.darker(root.foreground, 1.4)
             font.family: Style.font.family
             font.pixelSize: Readable.px(Style.font.caption)
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
           }
         }
 
-        Text {
-          id: askEnter
-          anchors.right: parent.right
-          anchors.rightMargin: Style.spacing.xl
-          anchors.verticalCenter: parent.verticalCenter
-          visible: root.promptMode
-          textFormat: Text.PlainText
-          text: "󰌑"
-          color: Commons.Color.menu.selectedText
-          font.family: Style.font.family
-          font.pixelSize: Style.font.iconLarge
-        }
-
-        MouseArea {
+        TapHandler {
           id: askTouch
-          anchors.fill: parent
-          onClicked: root.askAgent(root.query)
+          onTapped: askRow.requestAgent()
         }
       }
 
@@ -1099,7 +1112,7 @@ Item {
           verticalAlignment: TextInput.AlignVCenter
           font.pixelSize: Style.font.title
           leftPadding: Style.spacing.controlPaddingX + Style.font.iconLarge + Style.spacing.xl
-          placeholderText: (root.hasAgent ? "Search apps or ask " + root.agentName + "…" : "Search apps…")
+          placeholderText: "Search apps"
           foreground: root.foreground
           text: root.query
           onTextEdited: root.query = text
@@ -1115,8 +1128,8 @@ Item {
             anchors.leftMargin: Style.spacing.controlPaddingX + Border.left(input._borderSpec)
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: root.promptMode ? "󰚩" : "󰍉"
-            color: root.promptMode ? Commons.Color.accent : Qt.darker(root.foreground, 1.3)
+            text: "󰍉"
+            color: Qt.darker(root.foreground, 1.3)
             font.family: Style.font.family
             font.pixelSize: Style.font.iconLarge
           }

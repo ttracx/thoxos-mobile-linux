@@ -1,0 +1,20 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Set the appearance of the staged OS. Keep the Arch ID and upstream metadata
+# for software detection. Replace only the image-local /etc link, never follow it.
+set -euo pipefail
+root=$(realpath -e -- "${1:?Usage: thoxos-release STAGING_ROOT}")
+[[ $root != / && -d $root/etc && ! -L $root/etc && -f $root/usr/lib/os-release ]] || exit 2
+tmp=$(mktemp "$root/etc/.thoxos.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+sed -E '/^(NAME|PRETTY_NAME|VARIANT|VARIANT_ID|HOME_URL|LOGO)=/d' "$root/usr/lib/os-release" > "$tmp"
+cat >> "$tmp" <<'END'
+NAME="ThoxOS Mobile"
+PRETTY_NAME="ThoxOS Mobile · Developer Preview"
+VARIANT="Mobile"
+VARIANT_ID=thoxos-mobile
+HOME_URL="https://www.thox.ai/"
+LOGO=ai.thox.ThoxMind
+END
+chmod 644 "$tmp"
+mv -Tf "$tmp" "$root/etc/os-release"

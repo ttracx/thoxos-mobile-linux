@@ -56,6 +56,18 @@ test("the default layout uses only installed apps", () => {
   assert.deepStrictEqual(M.parse(M.serialize(l)), l)
 })
 
+test("ThoxOS Mobile places local chat in the first row of installed phone apps only", () => {
+  const names = ["org.omamobile.Phone", "org.omamobile.Messages", "ai.thox.ThoxMind", "omacam"]
+  const installed = ["foot", "chromium", "omamobile-agent", ...names.map(name => name + ".desktop")]
+  const layout = M.defaultLayout(installed, grid)
+  const tiles = layout.pages[0].items.filter(item => item.kind === "app")
+  assert.deepStrictEqual(tiles.map(item => item.app), names)
+  assert.ok(tiles.every((item, i) => item.x === i && item.y === grid.rows - 1))
+  assert.deepStrictEqual(M.appLaunchArgv(tiles[2].app), ["omamobile-launch", "app", "ai.thox.ThoxMind"])
+  const saved = M.defaultLayout(["chromium", "foot"], grid)
+  assert.deepStrictEqual(M.parse(M.serialize(saved)), saved)
+})
+
 test("garbage reads as no layout", () => {
   for (const bad of ["", "{", "null", "[]", "{}", '{"pages": 3}'])
     assert.strictEqual(M.parse(bad), null, bad)

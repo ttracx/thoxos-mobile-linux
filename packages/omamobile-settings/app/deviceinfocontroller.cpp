@@ -56,7 +56,7 @@ DeviceInfoController::~DeviceInfoController() {
 void DeviceInfoController::refresh() {
     if(busy())return;
     if(m_preview) {
-        m_info={{"model","Mobile device"},{"manufacturer","Preview"},{"system","Arch Linux ARM"},
+        m_info={{"model","Mobile device"},{"manufacturer","Preview"},{"system","ThoxOS Mobile · Developer Preview"},
             {"omarchyVersion","Preview"},{"kernel","Linux · Preview"},{"architecture","aarch64"},
             {"memory","8.0 GB"},{"storageTotal","128 GB"},{"storageUsed","24.0 GB"},{"storageFree","104 GB"},
             {"storageFraction",.1875},{"storageKnown",true},{"settingsVersion",QCoreApplication::applicationVersion()},{"shellVersion","Preview"}};

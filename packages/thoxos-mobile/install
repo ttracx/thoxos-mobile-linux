@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+dest=$(realpath -e -- "${1:?Usage: install ABSOLUTE_STAGING_DIRECTORY}")
+[[ $1 == /* && -d $dest && $dest != / ]] || exit 2
+share=$dest/usr/share/omamobile/thoxos
+install -Dm755 thoxmind "$dest/usr/bin/thoxmind"
+install -Dm644 ai.thox.ThoxMind.desktop -t "$dest/usr/share/applications"
+install -Dm644 app/thoxos.svg "$dest/usr/share/icons/hicolor/scalable/apps/ai.thox.ThoxMind.svg"
+install -Dm644 app/*.py app/*.qml app/thoxos.svg -t "$share/app"
+install -Dm644 version -t "$share"
+install -Dm644 theme/colors.toml -t "$share/theme"
+install -Dm644 theme/backgrounds/portal.png -t "$share/theme/backgrounds"
+install -Dm644 LICENSE BRAND.md LICENSE.lucide -t "$dest/usr/share/licenses/thoxos-mobile"

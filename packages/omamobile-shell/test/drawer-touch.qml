@@ -84,6 +84,45 @@ Item {
       compare(sheet.y, 0)
     }
 
+    function test_search_is_separate_from_the_coding_agent() {
+      openSettled()
+      var allApps = harness.apps
+      var ask = findChild(harness, "askRow")
+      try {
+        harness.apps = []
+        harness.query = "private draft"
+        verify(!ask.visible)
+        harness.agentId = "codex"
+        verify(ask.visible)
+        input.forceActiveFocus()
+        keyClick(Qt.Key_Return)
+        compare(harness.calls, [])
+        compare(harness.launched, [])
+        verify(!ask.confirming)
+        mouseClick(ask)
+        verify(ask.confirming)
+        compare(harness.calls, [])
+        harness.query = "another private draft"
+        verify(!ask.confirming)
+        mouseClick(ask)
+        harness.agentId = "claude"
+        verify(!ask.confirming)
+        mouseClick(ask)
+        compare(harness.calls, [])
+        mouseClick(ask)
+        compare(harness.calls, ["ask another private draft"])
+        verify(!ask.confirming)
+        harness.apps = allApps
+        harness.query = "app"
+        verify(!ask.visible)
+        keyClick(Qt.Key_Return)
+        compare(harness.launched, ["app00"])
+      } finally {
+        harness.apps = allApps
+        harness.agentId = ""
+      }
+    }
+
     function test_an_open_that_asks_focuses_the_field() {
       harness.open(JSON.stringify({ focus: true }))
       tryCompare(harness, "progress", 1, 3000)

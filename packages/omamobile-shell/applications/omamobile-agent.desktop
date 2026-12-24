@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 [Desktop Entry]
 Type=Application
-Name=AI Agent
-Comment=Open your default agent or choose one in Omarchy
+Name=Coding Agent
+Comment=Open or choose a terminal agent. It may use an external service.
 Exec=omarchy-agent --pick
 TryExec=omarchy-agent
 Icon=utilities-terminal

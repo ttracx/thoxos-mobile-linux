@@ -116,7 +116,7 @@ ScrollView {
         }
         SettingsLabel {
             Layout.fillWidth: true; Layout.bottomMargin: 8
-            text: qsTr("Omamobile is a community project, not an official Omarchy or Basecamp product.")
+            text: qsTr("ThoxOS Mobile is built by THOX.ai on Omamobile, Arch Linux ARM and Omarchy. See Credits for the upstream contributors.")
             wrapMode: Text.Wrap; color: page.colors.muted; font.pixelSize: SettingsStyle.fontPx(13)
         }
     }

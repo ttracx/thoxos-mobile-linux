@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "omamobile.launcher",
-  "name": "Mobile launcher",
+  "name": "ThoxOS Mobile launcher",
   "version": "0.1.0",
   "author": "Omamobile",
   "license": "MIT",
-  "description": "The phone's home bar: one input at the bottom of the screen that searches apps, opens the app grid and sends a prompt to your coding agent.",
+  "description": "Search installed apps. If you chose a coding agent, you can review and send a prompt separately.",
   "kinds": [
     "panel"
   ],

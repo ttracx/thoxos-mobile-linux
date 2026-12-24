@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+pkgname=thoxassist
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="ThoxAssist 0.8B Q4_K_M with a loopback-only ThoxMind profile"
+arch=(any)
+url="https://huggingface.co/Thox-ai/ThoxAssist-0.8B"
+license=(Apache-2.0)
+depends=(omamobile-ai omamobile-llama)
+options=(!strip)
+_rev=911e45c0008be0e8be5fe8d8e79731ab47ff7dfe
+_file=ThoxAssist-0.8B.Q4_K_M.gguf
+source=("$_file::$url/resolve/$_rev/$_file")
+noextract=("$_file")
+sha256sums=('28681810070680e5e10fd7faff0e2ac3604e9fa47170a6bcc5187d34edff7d44')
+
+check() {
+  "$startdir/test/all" "$srcdir/$_file"
+}
+
+package() {
+  install -Dm644 "$srcdir/$_file" "$pkgdir/usr/share/omamobile-ai/models/$_file"
+  install -Dm644 "$startdir/90-thoxos.conf" -t "$pkgdir/etc/omamobile-ai.conf.d"
+  install -Dm644 "$startdir/llama.conf" "$pkgdir/usr/lib/systemd/system/omamobile-ai.service.d/90-thoxos.conf"
+  install -Dm644 "$startdir/LICENSE" "$startdir/NOTICE" -t "$pkgdir/usr/share/licenses/thoxassist"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../omamobile-ai.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/omamobile-ai.service"
+}

@@ -373,9 +373,8 @@ IPC:
 
 The home surface, after Omalauncher: one bar along the bottom of the screen.
 
-* **Dock (always on screen).** A search pill, "Search apps or ask Claude…",
-  in a bar-coloured strip that reserves its height so windows tile above it.
-  Tapping it opens the drawer.
+* **Dock.** Tap “Search apps” to open the drawer. This strip appears on
+  an empty workspace. The home screen keeps its height free.
 * **Home pill (over an app, where the dock is hidden).** A light bar with a
   dark outline, centred in a 44 px bar-coloured strip along the bottom edge
   (`omamobile-home-strip`, bottom layer). Swipe up from anywhere along it to
@@ -465,12 +464,13 @@ The home surface, after Omalauncher: one bar along the bottom of the screen.
   screen reaches the drawer in-process through `DrawerLink.js` (a
   `.pragma library` script both plugins import from the launcher's folder);
   without it the swipe still opens the drawer through the host on release.
-* **Ask the agent.** Any text also offers an "Ask Claude" row above the input.
-  Text that reads as a prompt (3+ words, ends in `?`, `.` or `!`, or matches no
-  app) makes that row the primary action: it is highlighted, the input glyph
-  turns into the agent, and Enter asks the agent instead of launching the top
-  app. Asking runs `terminalCommand + agentCommand + [prompt]`, with the prompt
-  as a single argv element (no shell parsing), then closes the drawer.
+* **Optional coding agent.** Enter launches the first app match and does
+  nothing when there are none. If the owner chose a coding agent and the
+  search reads like a prompt, a separate row names the agent and warns
+  that text can leave the phone. Tap the row to review, then confirm
+  within eight seconds. Changing the query or agent cancels confirmation.
+  The prompt goes to `omarchy-agent-prompt` as a single argument. Local
+  ThoxMind chat opens from the home screen or its own app entry.
 
 Apps come from Omarchy's application library (`services/AppLibrary.qml`): the
 same entries, hidden-entry filters and icon index as the Omarchy menu. They
@@ -481,16 +481,11 @@ Settings: defaults are in `manifest.json` under `settings.defaults`; override
 any of them on the plugin's entry in `shell.json`, which the launcher watches:
 
 ```json
-{ "id": "omamobile.launcher", "agentName": "Codex", "agentCommand": ["codex"],
-  "agentIcon": "shell/plugins/agents/assets/codex.svg" }
+{ "id": "omamobile.launcher", "columns": 4, "sentenceWords": 3 }
 ```
 
 | Key | Default | |
 | --- | --- | --- |
-| `agentName` | `"Claude"` | Shown as "Ask <name>" |
-| `agentCommand` | `["claude"]` | The prompt is appended as one argument |
-| `agentIcon` | `"shell/plugins/agents/assets/claude.svg"` | Absolute, or relative to `$OMARCHY_PATH` (reuses the Agents plugin's marks) |
-| `terminalCommand` | `["xdg-terminal-exec"]` | |
 | `columns` | `4` | 3 to 6 |
 | `sentenceWords` | `3` | Word count at which text counts as a prompt |
 
@@ -501,7 +496,7 @@ IPC:
 | `omarchy-shell shell summon omamobile.launcher '{"query":"fix the tests"}'` | Open the drawer, optionally pre-filled |
 | `omarchy-shell shell hide omamobile.launcher` | Close the drawer (the dock stays) |
 | `omarchy-shell shell call omamobile.launcher search <text>` | Open and type; returns the mode (`apps`/`agent`) and the top app ids |
-| `omarchy-shell shell call omamobile.launcher ask <prompt>` | Ask the agent directly |
+| `omarchy-shell shell call omamobile.launcher ask <prompt>` | Ask the agent directly from trusted scripts. This bypasses drawer confirmation. |
 | `omarchy-shell shell call omamobile.launcher state ''` | JSON: open state, query, mode, app count, agent argv |
 
 Long-press an app in the drawer to put it on the home screen
@@ -575,7 +570,9 @@ wallpaper, swiped sideways, with page dots above the dock.
   (`HomePager.qml`, rules in `HomeModel.js`). Swipe up for the app drawer. The home page (Home in recent
   apps goes back to it) is marked in the Pages sheet.
 * **Grid.** 4 columns by 6 rows by default (3-6 by 4-8, set in Pages). Apps
-  take one cell, widgets a span within their own limits.
+  take one cell, widgets a span within their own limits. ThoxOS Mobile prefers
+  the installed Phone, Messages, ThoxMind and Camera apps in the last row
+  of a new home screen. Saved layouts are preserved.
 * **Omarchy's corners.** Widget cards, the edit outlines, the sheets and the
   small badges follow `Style.cornerRadius` (Hyprland's rounding: square by
   default, as the lock, the shade and the keypad); set rounding and they

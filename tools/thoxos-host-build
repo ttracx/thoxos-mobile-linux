@@ -1,0 +1,38 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build a native Linux preview of the phone's chat app. No root, Docker or phone.
+# Downloads the same pinned GGUF and llama.cpp archive as the ARM packages.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+[[ $(uname -s) == Linux ]] || { echo 'The Rust supervisor requires Linux.' >&2; exit 1; }
+for tool in python3 cargo curl cmake tar sha256sum; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
+done
+python3 -c 'import hashlib, PySide6.QtQuick, PySide6.QtTest; assert hasattr(hashlib,"file_digest")'
+base=$PWD/out/thoxos-host
+mkdir -p "$base"
+fetch() {
+  local target=$1 url=$2 sum=$3
+  if [[ ! -f "$target" ]]; then
+    curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 -o "$target.partial" "$url"
+    printf '%s  %s\n' "$sum" "$target.partial" | sha256sum -c -
+    mv "$target.partial" "$target"
+  fi
+  printf '%s  %s\n' "$sum" "$target" | sha256sum -c -
+}
+startdir=$PWD/packages/thoxassist
+source "$startdir/PKGBUILD"
+model=$base/$_file
+fetch "$model" "${source[0]#*::}" "${sha256sums[0]}"
+startdir=$PWD/packages/omamobile-llama
+source "$startdir/PKGBUILD"
+fetch "$base/llama-$_commit.tar.gz" "${source[0]#*::}" "${sha256sums[0]}"
+tar -xzf "$base/llama-$_commit.tar.gz" -C "$base"
+cmake -S "$base/llama.cpp-$_commit" -B "$base/llama" -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF -DLLAMA_BUILD_TESTS=OFF \
+  -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON \
+  -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF
+cmake --build "$base/llama" --target llama-server -j "${JOBS:-4}"
+cargo build --locked --manifest-path packages/omamobile-ai/rust/Cargo.toml --target-dir "$base/rust"
+exec tools/thoxos-host --supervisor "$base/rust/debug/omamobile-ai" \
+  --llama "$base/llama/bin/llama-server" --model "$model" --smoke

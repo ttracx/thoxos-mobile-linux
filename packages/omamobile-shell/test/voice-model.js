@@ -121,7 +121,7 @@ test("after the transcript: Ask checks first (or sends with the check off), the 
 test("Ask is the launcher's prompt: one argv element, no shell", () => {
   const text = M.cleanTranscript("  look at $(rm -rf ~) and `this`\n")
   assert.deepStrictEqual(L.promptArgv(text), ["omamobile-launch", "cmd", "--", "omarchy-agent-prompt", "look at $(rm -rf ~) and `this`"])
-  assert.strictEqual(M.permissionText("Claude Code"), "Claude Code runs with full permissions on this phone. Check the words before it starts.")
+  assert.strictEqual(M.permissionText("Claude Code"), "Claude Code can act on this phone and may send your words to an external service. Check the text first.")
 })
 
 test("the clock, and the 60 s cap near its end", () => {

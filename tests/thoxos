@@ -1,0 +1,56 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Off-device contract checks. Use only an empty temporary staging tree.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+mkdir -p "$t/etc" "$t/usr/lib"
+printf 'NAME="Arch Linux ARM"\nID=archarm\nPRETTY_NAME="Arch Linux ARM"\n' > "$t/usr/lib/os-release"
+ln -s ../usr/lib/os-release "$t/etc/os-release"
+rootfs/thoxos-release "$t"
+rootfs/thoxos-release "$t"
+grep -qx 'NAME="Arch Linux ARM"' "$t/usr/lib/os-release"
+grep -qx 'ID=archarm' "$t/etc/os-release"
+grep -qx 'VARIANT_ID=thoxos-mobile' "$t/etc/os-release"
+[[ $(grep -c '^PRETTY_NAME=' "$t/etc/os-release") == 1 ]]
+if rootfs/thoxos-release /; then echo 'release tool accepted the host' >&2; exit 1; fi
+packages/thoxos-mobile/install "$t"
+packages/omamobile-shell/install "$t"
+test -x "$t/usr/bin/thoxmind"
+grep -qx thoxos-mobile rootfs/packages.omamobile
+grep -F 'ours+=(omamobile-ai omamobile-llama thoxassist)' rootfs/build-inside >/dev/null
+grep -F 'ai.thox.ThoxMind' "$t/usr/share/omamobile/shell/plugins/omamobile.home/HomeModel.js" >/dev/null
+grep -F 'ai.thox.ThoxMind' "$t/usr/share/applications/ai.thox.ThoxMind.desktop" >/dev/null
+test -s "$t/usr/share/omamobile/thoxos/theme/colors.toml"
+grep -F 'ThoxOS Mobile' packages/omamobile-settings/app/AboutPage.qml >/dev/null
+echo "ok - OS identity, package selection, theme, home launcher and settings"
+(
+  cd packages/thoxassist
+  startdir=$PWD; pkgdir=$t; srcdir=$t/model
+  source ./PKGBUILD
+  mkdir "$srcdir"
+  echo 'fixture only' > "$srcdir/$_file"
+  if test/all "$srcdir/$_file" &>/dev/null; then exit 1; fi
+  package
+  source "$t/etc/omamobile-ai.conf.d/90-thoxos.conf"
+  cmp "$t/$MODEL_PATH" "$srcdir/$_file"
+  unit=$t/usr/lib/systemd/system
+  test "$(readlink "$unit/multi-user.target.wants/omamobile-ai.service")" == ../omamobile-ai.service
+  grep -qx 'Environment=LLAMA_ARG_CORS_ORIGINS=localhost' "$unit/omamobile-ai.service.d/90-thoxos.conf"
+)
+echo "ok - AI package paths and service wiring, damaged fixture rejected"
+mkdir -p "$t/plan/"{tools,keys/cheetah,out/cheetah/published}
+touch "$t/plan/keys/cheetah/fingerprint"
+cp tools/thoxos "$t/plan/tools/"
+for name in docker build-packages build-rootfs; do
+  printf '#!/bin/bash\necho "${0##*/}" "$@"\n' > "$t/plan/tools/$name"
+  chmod +x "$t/plan/tools/$name"
+done
+export PATH="$t/plan/tools:$PATH"
+unset DEVICE
+[[ $("$t/plan/tools/thoxos" packages) == 'build-packages --local cheetah --force --import out/cheetah/published packages/omamobile-settings packages/omamobile-shell packages/omamobile-llama packages/omamobile-ai packages/thoxassist packages/thoxos-mobile' ]]
+[[ $(KERNEL_OUT=$t "$t/plan/tools/thoxos" rootfs) == 'build-rootfs --local cheetah --channel local' ]]
+if DEVICE=wrong "$t/plan/tools/thoxos" packages &>/dev/null; then exit 1; fi
+if KERNEL_OUT='' "$t/plan/tools/thoxos" rootfs &>/dev/null; then exit 1; fi
+if "$t/plan/tools/thoxos" flash &>/dev/null; then exit 1; fi
+echo "ok - builder pins local channel and reference board, refuses flashing and missing inputs"

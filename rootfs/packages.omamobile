@@ -18,6 +18,7 @@ omamobile-firstboot
 # (docs/INSTALL-LINK-PLAN.md §3.3)
 omamobile-omarchy
 omamobile-shell
+thoxos-mobile
 # Whisper's base.en for Voxtype, so voice works with no download
 omamobile-voice
 omacam

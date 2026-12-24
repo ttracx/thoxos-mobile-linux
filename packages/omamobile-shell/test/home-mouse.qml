@@ -63,7 +63,7 @@ Item {
         width: 103
         height: 110
         home: homeStub
-        entry: { "app": "app" + page.index }
+        entry: { "app": page.index === 0 ? "ai.thox.ThoxMind" : "app" + page.index }
         editing: homeStub.editing
       }
       Rectangle {
@@ -133,14 +133,26 @@ Item {
 
     function test_mouse_click_launches() {
       mouseClick(view, tile.x, tile.y)
-      compare(homeStub.launched, ["app0"], "a click on a tile launches its app")
+      compare(homeStub.launched, ["ai.thox.ThoxMind"], "a click on a tile launches its app")
       compare(homeStub.editRequests, 0)
     }
 
     function test_touch_tap_launches() {
       touchTap(tile)
-      tryCompare(homeStub, "launched", ["app0"])
+      tryCompare(homeStub, "launched", ["ai.thox.ThoxMind"])
       compare(homeStub.editRequests, 0)
+    }
+
+    function test_accessible_thoxmind_action_respects_edit_mode() {
+      var button = findChild(pager, "tile0")
+      verify(button)
+      compare(button.Accessible.role, Accessible.Button)
+      compare(button.Accessible.description, "Chat on this phone")
+      button.Accessible.pressAction()
+      compare(homeStub.launched, ["ai.thox.ThoxMind"])
+      homeStub.editing = true
+      button.Accessible.pressAction()
+      compare(homeStub.launched.length, 1)
     }
 
     function test_mouse_click_on_widget() {

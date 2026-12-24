@@ -57,6 +57,23 @@ done
 # Phone shell profile (bar, quick settings, launcher), seeded once
 if omarchy-done ensure omamobile-shell-profile; then
   cp "$share/profile/shell.json" "$config/shell.json"
+
+  # The firstboot service has already run omarchy-provision-user. In
+  # Omarchy 4.5 it seeds tokyo-night (install/user/theme.sh). Only select
+  # our packaged theme on that initial provision, before the first login.
+  # A later login, --adopt and themes owned by the user are left alone.
+  theme=${THOXOS_THEME_DIR:-/usr/share/omamobile/thoxos/theme}
+  theme_dir=$config/themes/thoxos
+  if [[ -s $theme/colors.toml && ! -e $theme_dir && ! -L $theme_dir ]]; then
+    mkdir -p "$config/themes"
+    if ln -sT "$theme" "$theme_dir" && [[ ${OMARCHY_SETUP_CONTEXT:-} == provision-owner ]]; then
+      current=~/.local/state/omarchy/current
+      if [[ ! -s $current/theme.name || $(<"$current/theme.name") == tokyo-night ]]; then
+        OMARCHY_THEME_HEADLESS=1 omarchy-theme-set thoxos ||
+          echo "omamobile-setup-user: ThoxOS theme setup failed. Select it in Appearance." >&2
+      fi
+    fi
+  fi
 fi
 
 # Plugins added after a profile was seeded: switched on once each, in the
@@ -423,8 +440,8 @@ if omarchy-done ensure omamobile-menu-fingerprint; then
   fi
 fi
 
-# Screensaver for a portrait phone: the wordmark stacked on two lines, in
-# Omarchy's branding file, and a smaller terminal font so it fits (patch
+# Screensaver for a portrait phone: the product name in Omarchy's
+# branding file and a smaller terminal font so it fits (patch
 # 0006 lets the screensaver use the user's foot config). Seeded once.
 if omarchy-done ensure omamobile-screensaver; then
   install -Dm644 "$share/branding/screensaver.txt" ~/.config/omarchy/branding/screensaver.txt

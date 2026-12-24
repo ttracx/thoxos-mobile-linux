@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+pkgname=thoxos-mobile
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="ThoxOS Mobile developer preview, shell theme and ThoxMind local chat"
+arch=(any)
+url="https://www.thox.ai/"
+license=(MIT ISC LicenseRef-THOX-Brand)
+depends=(python pyside6 qt6-declarative qt6-svg)
+optdepends=('thoxassist: local chat model, supervisor and inference runtime'
+            'inter-font: ThoxOS interface typography')
+check() { "$startdir/test/all"; }
+package() { "$startdir/install" "$pkgdir"; }

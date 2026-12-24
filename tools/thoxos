@@ -1,0 +1,44 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# ThoxOS Mobile developer build for the Pixel 7 Pro (cheetah).
+#   tools/thoxos plan        show required inputs, no writes
+#   tools/thoxos check       offline integration and native app tests
+#   tools/thoxos packages    rebuild the ThoxOS packages over verified packages
+#   tools/thoxos rootfs      assemble the local-channel image with KERNEL_OUT
+# No command accesses a phone, publishes a release or performs an installation.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+device=cheetah
+published=out/$device/published
+build=(packages/omamobile-settings packages/omamobile-shell packages/omamobile-llama
+       packages/omamobile-ai packages/thoxassist packages/thoxos-mobile)
+die() { echo "error: $*" >&2; exit 1; }
+[[ $# -le 1 ]] || die 'one action only'
+case ${1:-plan} in
+  -h|--help) source tools/lib/usage.sh; usage_from_header "$0"; exit 0 ;;
+  plan)
+    printf 'ThoxOS Mobile · Pixel 7 Pro (%s) · local channel\n' "$device"
+    for dir in "${build[@]}"; do printf '  %-26s %s\n' "${dir##*/}" "$(<"$dir/version")"; done
+    echo "Signed base: $published"
+    echo "Local build key: keys/$device"
+    echo "Matching kernel modules: ${KERNEL_OUT:-set KERNEL_OUT}"
+    echo 'The build fetches the pinned 529 MB model. The handset runs it locally.'
+    exit 0 ;;
+  check)
+    python3 -c 'import PySide6.QtQuick, PySide6.QtTest' || die 'Install PySide6 Essentials for the offscreen tests.'
+    tests/packages thoxos-mobile thoxassist omamobile-ai omamobile-llama
+    exec tests/thoxos ;;
+  packages|rootfs) ;;
+  *) die 'expected plan, check, packages or rootfs' ;;
+esac
+[[ ${DEVICE:-cheetah} == cheetah ]] || die 'this profile is for cheetah only'
+[[ -f keys/$device/fingerprint ]] || die "initialize the private local key first with tools/local-key-init $device"
+command -v docker >/dev/null || die 'the ARM image builder needs Docker'
+if [[ $1 == packages ]]; then
+  [[ -d $published ]] || die "run tools/fetch-published --channel development $published first"
+  # Rebuild even if a development snapshot happens to carry the same version.
+  exec tools/build-packages --local "$device" --force --import "$published" "${build[@]}"
+fi
+[[ -n ${KERNEL_OUT:-} ]] || die 'set KERNEL_OUT to the matching kernel build'
+export DEVICE=$device
+exec tools/build-rootfs --local "$device" --channel local

@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Read only. Verify the actual payload in an uncompressed ThoxOS ext4 image.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+img=${1:?Usage: tests/thoxos-image ABSOLUTE_IMAGE_PATH}
+[[ -f $img ]] || exit 2
+export PATH=$PATH:/usr/sbin:/sbin
+bad() { echo "not ok - ThoxOS image: $*" >&2; exit 1; }
+read_path() { debugfs -R "cat $1" "$img" 2>/dev/null; }
+require() { debugfs -R "stat $1" "$img" 2>/dev/null | grep -c '^Inode:' >/dev/null || bad "missing $1"; }
+manifest=$(read_path /usr/share/omamobile/rootfs/MANIFEST)
+grep -Fx 'product: ThoxOS Mobile (developer preview)' <<<"$manifest" >/dev/null || bad product
+read_path /etc/os-release | grep -cx 'VARIANT_ID=thoxos-mobile' >/dev/null || bad identity
+share=/usr/share/omamobile/thoxos
+for f in /usr/bin/thoxmind "$share"/app/{main.py,local_ai.py,Main.qml,thoxos.svg} \
+    "$share/theme/colors.toml" "$share/theme/backgrounds/portal.png" \
+    /usr/share/icons/hicolor/scalable/apps/ai.thox.ThoxMind.svg /usr/bin/omamobile-settings; do
+  require "$f"
+done
+read_path "$share/app/thoxos.svg" | cmp -s - packages/thoxos-mobile/app/thoxos.svg || bad symbol
+read_path "$share/theme/backgrounds/portal.png" | cmp -s - packages/thoxos-mobile/theme/backgrounds/portal.png || bad background
+read_path /usr/share/applications/ai.thox.ThoxMind.desktop | grep -cx Exec=thoxmind >/dev/null || bad launcher
+read_path /usr/share/omamobile/shell/plugins/omamobile.home/HomeModel.js | grep -Fc 'ai.thox.ThoxMind' >/dev/null || bad home
+if grep -c '^device: cheetah ' <<<"$manifest" >/dev/null; then
+  require /usr/bin/llama-server
+  require /usr/bin/omamobile-ai
+  require /usr/lib/systemd/system/omamobile-ai.service
+  require /usr/lib/systemd/system/multi-user.target.wants/omamobile-ai.service
+  read_path /etc/omamobile-ai.conf.d/90-thoxos.conf | cmp -s - packages/thoxassist/90-thoxos.conf || bad profile
+  read_path /usr/lib/systemd/system/omamobile-ai.service.d/90-thoxos.conf | cmp -s - packages/thoxassist/llama.conf || bad runtime
+  target=$(sed -n 's/^MODEL_PATH=//p' packages/thoxassist/90-thoxos.conf)
+  digest=$(read_path "$target" | sha256sum | cut -d' ' -f1)
+  grep -Fxc "sha256sums=('$digest')" packages/thoxassist/PKGBUILD >/dev/null || bad 'model checksum'
+  echo "ok - installed ThoxAssist GGUF digest, service and inference profile"
+fi
+echo "ok - ThoxOS Mobile identity, Qt payload, theme, launcher and home entry"
