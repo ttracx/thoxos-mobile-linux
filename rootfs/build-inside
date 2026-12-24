@@ -44,6 +44,11 @@ source /src/rootfs/first-boot.sh
 mapfile -t base < <(list /src/rootfs/packages.base)
 mapfile -t ours < <(list /src/rootfs/packages.omamobile)
 ours+=("$DEVICE_PACKAGE")
+# The pinned CPU runtime needs ARMv8.2, dot product and FP16. Limit this
+# development profile to the Pixel 7 Pro until other boards are qualified.
+if [[ $DEVICE == cheetah ]]; then
+  ours+=(omamobile-ai omamobile-llama thoxassist)
+fi
 read -ra board <<<"${ROOTFS_PACKAGES:-}"
 ours+=("${board[@]}")
 # A device package with boot files: the kernel as a package, and the hook
@@ -222,7 +227,8 @@ systemctl --root="$T" enable NetworkManager.service systemd-networkd.service sys
   sshd.service sddm.service >/dev/null 2>&1
 systemctl --root="$T" mask systemd-networkd-wait-online.service NetworkManager-wait-online.service >/dev/null 2>&1
 ln -sfn /run/systemd/resolve/stub-resolv.conf "$T/etc/resolv.conf"
-echo omamobile > "$T/etc/hostname"
+/src/rootfs/thoxos-release "$T"
+echo thoxos-mobile > "$T/etc/hostname"
 # The first boot asks for nothing: systemd-firstboot.service is masked and
 # the image holds a locale and a time zone (rootfs/first-boot.sh)
 first_boot_defaults "$T" || die "the first-boot defaults"
@@ -276,6 +282,7 @@ say "MANIFEST"
   echo "repository commit: $GIT_COMMIT"
   echo "arch linux arm tarball sha256: $ALARM_SHA256"
   echo "omarchy channel: $OMARCHY_CHANNEL"
+  echo "product: ThoxOS Mobile (developer preview)"
   echo "omamobile channel: $CHANNEL"
   echo "kernel modules: $modules_line"
   echo "omarchy patches applied: ${applied[*]:-none}"

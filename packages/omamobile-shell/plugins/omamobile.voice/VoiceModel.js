@@ -254,7 +254,7 @@ function liveLine(phase, partial, finalText) {
 // Code with --permission-mode auto, and the like), so a misheard prompt is
 // acted on without another question.
 function permissionText(agentName) {
-  return (agentName || "Your agent") + " runs with full permissions on this phone. Check the words before it starts."
+  return (agentName || "Your agent") + " can act on this phone and may send your words to an external service. Check the text first."
 }
 
 // ---------------------------------------------------------------- the bar's words

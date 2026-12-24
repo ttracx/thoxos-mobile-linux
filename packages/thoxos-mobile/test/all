@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+pkg=$PWD
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+./install "$t"
+test -x "$t/usr/bin/thoxmind"
+grep -qx 'Exec=thoxmind' "$t/usr/share/applications/ai.thox.ThoxMind.desktop"
+cd "$t/usr/share/omamobile/thoxos"
+sha256sum -c <<'SUMS'
+d54fe95ccb32c79d3e17d3aa55a5cb1184c306ebd1fb0170ee3f09581f9ae44f  app/thoxos.svg
+134eebd87c6aac3e35e93f211aeaf3508326181efe11a58437ec41d9307d0944  theme/backgrounds/portal.png
+SUMS
+cmp app/thoxos.svg "$t/usr/share/icons/hicolor/scalable/apps/ai.thox.ThoxMind.svg"
+cmp "$pkg/LICENSE.lucide" "$t/usr/share/licenses/thoxos-mobile/LICENSE.lucide"
+python3 -c 'import tomllib; assert tomllib.load(open("theme/colors.toml","rb"))["background"]=="#09090B"'
+cd "$pkg"
+python3 -B test/test_local_ai.py
+if python3 -c 'import PySide6' 2>/dev/null; then
+  python3 -B test/test_ui.py
+else
+  echo "skip - PySide6 missing on host (required for the image)"
+fi
+echo "ok - ThoxOS Mobile app and theme"

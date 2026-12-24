@@ -91,6 +91,9 @@ done
 pass "first boot unit, sshd, NetworkManager, networkd and SDDM enabled"
 
 manifest=$(cat_ /usr/share/omamobile/rootfs/MANIFEST)
+if grep -c "^product: ThoxOS Mobile " <<<"$manifest" >/dev/null; then
+  "$(dirname -- "${BASH_SOURCE[0]}")/thoxos-image" "$(realpath "$img")"
+fi
 grep -q '^version: ' <<<"$manifest" || fail "MANIFEST in the image"
 release=$(sed -n 's/^kernel modules: \([^ ]*\) .*/\1/p' <<<"$manifest")
 [[ -n $release ]] && exists "/usr/lib/modules/$release/modules.dep" || fail "kernel modules for $release, with depmod run"

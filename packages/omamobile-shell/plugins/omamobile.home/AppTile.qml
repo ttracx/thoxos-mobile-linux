@@ -21,6 +21,18 @@ Item {
   readonly property var library: home ? home.appLibrary : null
 
   opacity: missing ? 0.45 : 1
+  Accessible.role: Accessible.Button
+  Accessible.name: title.text
+  Accessible.description: missing ? "Not installed"
+                          : entry && entry.app === "ai.thox.ThoxMind" ? "Chat on this phone" : ""
+  Accessible.ignored: editing
+  Accessible.onPressAction: activate()
+
+  function activate() {
+    if (editing || !home || !entry) return
+    if (missing) home.flash("Not installed: hold to edit")
+    else home.launch(entry.app)
+  }
 
   Rectangle {
     anchors.centerIn: icon
@@ -55,6 +67,8 @@ Item {
   }
 
   Text {
+    id: title
+    Accessible.ignored: true
     anchors.top: icon.bottom
     anchors.topMargin: Style.spacing.md
     anchors.left: parent.left
@@ -86,10 +100,6 @@ Item {
     // disabled this MouseArea mid-press.
     pressAndHoldInterval: 500
     onPressAndHold: function(mouse) { mouse.accepted = true }
-    onClicked: {
-      if (!tile.home) return
-      if (tile.missing) tile.home.flash("Not installed: hold to edit")
-      else tile.home.launch(tile.entry.app)
-    }
+    onClicked: tile.activate()
   }
 }

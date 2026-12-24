@@ -34,6 +34,9 @@ if [[ $2 == is-active ]]; then [[ -e $HOME/active-${4:-} ]]; exit; fi
 exit 0'
 ln -s "$pkg/bin/omamobile-browser-setup" "$F/omamobile-browser-setup"
 fake hyprctl 'exit 1'
+fake omarchy-theme-set 'echo "theme-set ${OMARCHY_THEME_HEADLESS:-0} $*" >>"$HOME/calls"'
+mkdir -p "$t/theme"
+printf 'background = "#09090b"\n' >"$t/theme/colors.toml"
 fake chromium 'echo "Chromium 153.0.0.0"'
 fake omamobile-keyboard-theme 'echo "omamobile-keyboard-theme $*" >>"$HOME/calls"'
 for f in monitors looknfeel autostart; do echo "-- $f" >"$H/.config/hypr/$f.lua"; done
@@ -77,6 +80,7 @@ KR
 run() {
   env -i HOME="${RUN_HOME:-$H}" PATH="$F:/usr/bin:/bin" XDG_RUNTIME_DIR="$t" OMAMOBILE_SHELL_SHARE="$pkg" OMAMOBILE_SYSTEM_APPLICATIONS="$A" \
     OMAMOBILE_DT="${RUN_DT:-$t/dt-gs201-cheetah}" OMAMOBILE_DRM="${RUN_DRM:-$t/drm-1440x3120}" \
+    OMARCHY_SETUP_CONTEXT="${SETUP_CONTEXT:-runtime}" THOXOS_THEME_DIR="${THEME_DIR:-$t/no-theme}" \
     OMAMOBILE_SQUEEKBOARD_SHARE="$pkg/squeekboard/keyboards" \
     GSETTINGS_NO_CLICK_POLICY="${GSETTINGS_NO_CLICK_POLICY:-}" \
     OMAMOBILE_VOICE_MODELS="${RUN_VOICE_MODELS:-$t/no-voice-models}" OMAMOBILE_VOXTYPE="${RUN_VOXTYPE:-voxtype}" \
@@ -86,6 +90,40 @@ run() {
     OMAMOBILE_PORTALS_CONF="$pkg/portal/hyprland-portals.conf" \
     bash bin/omamobile-setup-user "$@" >"$t/out" 2>&1 || { cat "$t/out"; fail "omamobile-setup-user runs"; }
 }
+# The firstboot service provisions in a headless session. Apply the
+# palette only to a fresh, stock profile, leaving custom files alone.
+for profile in fresh absent existing runtime adopted custom copied; do
+  ht=$t/theme-$profile
+  mkdir -p "$ht/.config/hypr" "$ht/.config/omarchy/themes" "$ht/.local/state/omarchy/current"
+  cp "$H"/.config/hypr/*.lua "$ht/.config/hypr/"
+  echo tokyo-night >"$ht/.local/state/omarchy/current/theme.name"
+  context=provision-owner
+  args=()
+  case $profile in
+    absent) rm "$ht/.local/state/omarchy/current/theme.name" ;;
+    existing) mkdir -p "$ht/.local/state/omarchy/done"; touch "$ht/.local/state/omarchy/done/omamobile-shell-profile" ;;
+    runtime) context=runtime ;;
+    adopted) args=(--adopt) ;;
+    custom) echo gruvbox >"$ht/.local/state/omarchy/current/theme.name" ;;
+    copied) mkdir "$ht/.config/omarchy/themes/thoxos" ;;
+  esac
+  RUN_HOME=$ht THEME_DIR=$t/theme SETUP_CONTEXT=$context run "${args[@]}"
+  dest=$ht/.config/omarchy/themes/thoxos
+  case $profile in
+    fresh|absent)
+      [[ $(readlink "$dest") == "$t/theme" ]] || fail "ThoxOS theme link missing"
+      [[ $(<"$ht/.config/omarchy/branding/screensaver.txt") == "ThoxOS Mobile" ]] || fail "screensaver name"
+      echo own-theme >"$ht/.local/state/omarchy/current/theme.name"
+      RUN_HOME=$ht THEME_DIR=$t/theme SETUP_CONTEXT=$context run
+      [[ $(grep -cx 'theme-set 1 thoxos' "$ht/calls") == 1 ]] || fail "fresh owner gets the packaged theme once"
+      ;;
+    *)
+      if grep -c '^theme-set ' "$ht/calls" >/dev/null; then fail "theme changed on $profile profile"; fi
+      if [[ $profile == copied && -L $dest ]]; then fail "a custom theme directory was replaced"; fi
+      ;;
+  esac
+done
+pass "ThoxOS theme is applied once on a fresh owner profile only"
 run
 # Logout: Omarchy's row, carried whole, shown only where SDDM logs in again
 ext=$H/.config/omarchy/extensions/omarchy-menu.jsonc

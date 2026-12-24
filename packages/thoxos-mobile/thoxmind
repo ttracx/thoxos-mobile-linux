@@ -1,0 +1,3 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+exec /usr/bin/python3 -B /usr/share/omamobile/thoxos/app/main.py "$@"

@@ -523,6 +523,8 @@ private slots:
             auto *root = qobject_cast<QQuickWindow *>(window)->contentItem();
             QTRY_COMPARE(sections(root), 4);
             const QString all = text(root);
+            QVERIFY(all.contains("ThoxOS Mobile"));
+            QVERIFY(all.contains("emergency calls"));
             QVERIFY(all.contains("It isn't an official Omarchy or Basecamp product."));
             QVERIFY(all.contains("On the Pixel 7 Pro the installer writes only slot B"));
             QVERIFY(all.contains("without warranty of any kind"));

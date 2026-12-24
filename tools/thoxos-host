@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Launch or smoke-test the phone app with the real inference stack on a Linux host."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROFILE = ROOT / "packages/thoxassist"
+APP = ROOT / "packages/thoxos-mobile/app"
+
+
+def reserved_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    return sock
+
+
+def run():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--supervisor", required=True, type=Path)
+    parser.add_argument("--llama", required=True, type=Path)
+    parser.add_argument("--model", required=True, type=Path)
+    parser.add_argument("--smoke", action="store_true", help="exercise two chat turns offscreen")
+    parser.add_argument("--captures", type=Path, help="save the test screens in a new directory")
+    opts = parser.parse_args()
+    if opts.captures and not opts.smoke:
+        parser.error("--captures is for --smoke only")
+    if Path("/etc/omamobile-ai.conf.d").exists():
+        parser.error("use an isolated Linux host without installed supervisor overrides")
+    model = opts.model.resolve(strict=True)
+    llama = opts.llama.resolve(strict=True)
+    supervisor = opts.supervisor.resolve(strict=True)
+    if any("\n" in str(p) or "\r" in str(p) for p in (model, llama)):
+        parser.error("model and executable paths must be single-line")
+    if not model.name.endswith(".gguf"):
+        parser.error("expected a .gguf model")
+    with model.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    if f"sha256sums=('{digest}')" not in (PROFILE / "PKGBUILD").read_text():
+        parser.error("this model does not match the ThoxAssist build pin")
+    if opts.captures:
+        opts.captures.mkdir()
+    if opts.smoke:
+        os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+    sys.path.insert(0, str(APP))
+    from main import QGuiApplication, QQuickStyle, Session, load
+    from local_ai import LocalAI, LocalAIError
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+    for line in (PROFILE / "llama.conf").read_text().splitlines():
+        if line.startswith("Environment="):
+            _, name, value = line.split("=", 2)
+            env[name] = value
+    with tempfile.TemporaryDirectory() as work:
+        conf = Path(work) / "ai.conf"
+        with reserved_port() as service, reserved_port() as backend:
+            port = service.getsockname()[1]
+            changes = dict(MODEL_PATH=model, LLAMA_BIN=llama, LISTEN_PORT=port,
+                           LLAMA_PORT=backend.getsockname()[1])
+            lines = []
+            for line in (PROFILE / "90-thoxos.conf").read_text().splitlines():
+                key, _, value = line.partition("=")
+                if not key.startswith("#"):
+                    lines.append(f"{key}={changes.get(key, value)}")
+            conf.write_text("\n".join(lines) + "\n")
+        env["OMAMOBILE_AI_CONFIG"] = str(conf)
+        client = LocalAI(port=port, model_dir=model.parent, llama_bin=llama)
+        with subprocess.Popen([str(supervisor)], env=env, cwd=work) as proc:
+            try:
+                for _ in range(100):
+                    if proc.poll() is not None:
+                        raise RuntimeError("The supervisor exited before startup")
+                    try:
+                        if client.probe() == "ThoxAssist-0.8B":
+                            break
+                    except LocalAIError:
+                        pass
+                    time.sleep(.05)
+                else:
+                    raise RuntimeError("The local model was not available")
+                app = QGuiApplication([sys.argv[0]])
+                QQuickStyle.setStyle("Basic")
+                session = Session(client)
+                engine = load(session)
+                session.check()
+                if not opts.smoke:
+                    return app.exec()
+                smoke(engine.rootObjects()[0], session, opts.captures)
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+    return 0
+
+
+def smoke(win, session, captures):
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QObject, Qt, QPointF
+
+    def settle(name, count):
+        end = time.monotonic() + 260
+        while session.busy and time.monotonic() < end:
+            QTest.qWait(20)
+        if session.errorText or session.busy or len(session.turns) != count:
+            raise RuntimeError(session.errorText or "Unexpected chat state")
+        QTest.qWait(150)
+        if captures and not win.grabWindow().save(str(captures / (name + ".png"))):
+            raise RuntimeError("Could not save Qt capture")
+
+    win.resize(390, 800)
+    win.show()
+    settle("start", 0)
+    for i, text in enumerate((
+        "Draft one line for the team. The prototype is ready for a bench test at 3 PM.",
+        "Rewrite that message with the new time of 4 PM.",
+    ), 1):
+        draft = win.findChild(QObject, "draft")
+        draft.setProperty("text", text)
+        button = win.findChild(QObject, "send")
+        QTest.qWait(80)
+        if not button.isEnabled():
+            raise RuntimeError("Send unavailable")
+        point = button.mapToScene(QPointF(button.width()/2, button.height()/2))
+        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+        settle(f"turn-{i}", 2 * i)
+        reply = session.turns[-1]["content"]
+        if draft.property("text") or not reply.strip() or "<think>" in reply:
+            raise RuntimeError("Missing final text or uncleared input")
+        # These assertions evaluate the fixed smoke prompts, never real chats.
+        hour = 2 + i
+        if (not re.search(rf"\b{hour}(?::00)?\s*p\.?m", reply, re.I)
+                or "prototype" not in reply.lower() or "bench" not in reply.lower()
+                or re.search(r"android|emulator|16:00 PM", reply, re.I)):
+            raise RuntimeError("Local answer did not preserve the supplied facts")
+        print(f"ok - received local response {i} ({len(reply)} characters)")
+    win.close()
+
+
+if __name__ == "__main__":
+    sys.exit(run())

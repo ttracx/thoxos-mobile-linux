@@ -1,0 +1,17 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+startdir=$PWD
+source ./PKGBUILD
+source ./90-thoxos.conf
+[[ $MODEL_PATH == /usr/share/omamobile-ai/models/"$_file" && $MODEL_ID == ThoxAssist-0.8B ]]
+[[ $LISTEN_HOST == 127.0.0.1 && $LISTEN_PORT == 8080 && $LLAMA_PORT != "$LISTEN_PORT" ]]
+[[ $USB_BOOST == 0 && $GPU_LAYERS == 0 && $LLAMA_BIN == /usr/bin/llama-server ]]
+[[ ${source[0]} == "$_file::https://huggingface.co/Thox-ai/ThoxAssist-0.8B/resolve/$_rev/$_file" ]]
+[[ ${sha256sums[0]} =~ ^[a-f0-9]{64}$ && $_rev =~ ^[a-f0-9]{40}$ ]]
+if [[ $# == 1 ]]; then
+  [[ $(head -c4 "$1") == GGUF ]]
+  printf '%s  %s\n' "${sha256sums[0]}" "$1" | sha256sum -c -
+fi
+echo "ok - pinned ThoxAssist profile"

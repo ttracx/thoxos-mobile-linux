@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ThoxMind
+Comment=Chat with the model on this device
+Exec=thoxmind
+Icon=ai.thox.ThoxMind
+Terminal=false
+StartupWMClass=ai.thox.ThoxMind
+Categories=Utility;
+Keywords=ThoxOS;AI;Assistant;Local;Chat;

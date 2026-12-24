@@ -1,6 +1,19 @@
-# omamobile-shell
+# ThoxOS Mobile shell
 
-Omamobile's phone profile for Omarchy's own shell. It isn't a fork: these are ordinary Omarchy shell plugins plus a phone `shell.json`, linked into the user's config by `omamobile-setup-user`. A plugin folder there that is a real directory is the user's own copy of that plugin, and stays as it is.
+This fork keeps Omamobile's package name, plugin IDs and configuration paths.
+A fresh home screen puts Phone, Messages, **ThoxMind** and Camera above
+the search bar when installed. Each opens through `omamobile-launch`.
+A saved layout stays as the owner arranged it. To pin ThoxMind there,
+hold its icon in the app drawer.
+
+The `thoxos-mobile` package supplies the theme and local chat application.
+During owner provisioning, `omamobile-setup-user` links the packaged theme
+at `~/.config/omarchy/themes/thoxos` and invokes the headless Omarchy
+theme setter once, when the new profile still has the stock Tokyo Night
+theme or no theme. Existing profiles, custom theme directories and
+`--adopt` keep their appearance. The optional screensaver stays off by
+default. A real directory under the user's plugin name takes precedence
+over the corresponding package plugin.
 
 | Path | What it is |
 | --- | --- |
@@ -42,9 +55,17 @@ Omamobile's phone profile for Omarchy's own shell. It isn't a fork: these are or
 | `widgets/WIDGETS.md` | The contract for user widgets, for people and coding agents (installed to `/usr/share/omamobile/shell/`) |
 | `widgets/template`, `widgets/examples` | The starter **Create a widget with AI** copies, and examples to copy (`widget-template/`, `widget-examples/`) |
 
-## AI Agent shortcut
+## ThoxMind and the optional coding agent
 
-**AI Agent** in the app drawer opens Omarchy's default agent with
+**ThoxMind** opens the phone's local chat. Search text stays in the app
+drawer on a miss. Enter only launches a matching app. When an owner has
+chosen a coding agent, a separate prompt action names it and warns that
+text can leave the phone. Tap again within eight seconds to send. Editing
+the search, changing agents or closing the drawer cancels the confirmation.
+This covers the drawer action. Direct agent IPC, widget creation and voice
+input still have independent controls.
+
+**Coding Agent** in the app drawer opens Omarchy's default agent with
 `omarchy-agent --pick`. If no agent is chosen, it opens the existing
 **Setup > Default Agent** chooser, which installs the user's selection.
 The shortcut does not choose or preinstall an agent. Existing choices are

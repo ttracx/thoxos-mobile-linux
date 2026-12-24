@@ -249,6 +249,20 @@ def an_open_app_is_focused_not_started_again():
 
 
 @test
+def local_thoxmind_opens_once_and_never_selects_a_terminal_agent():
+    app_id = "ai.thox.ThoxMind"
+    agent = client("0xb", "org.omarchy.agent", history=0)
+    with Sandbox([agent]) as s:
+        s.desktop(app_id, Exec="thoxmind", StartupWMClass=app_id, Terminal="false")
+        assert s.run("app", app_id).returncode == 0
+        assert len(s.actions()) == 1
+        assert "uwsm-app -- gtk-launch ai.thox.ThoxMind.desktop" in s.actions()[0][1]
+        s.set_clients([agent, client("0xa", app_id, history=1)])
+        assert s.run("app", app_id).returncode == 0
+        assert s.actions()[1:] == [("dispatch", 'hl.dsp.focus({ window = "address:0xa" })')]
+
+
+@test
 def agent_shortcut_matches_and_focuses_the_most_recent_agent_session():
     # Use the shipped entry so its StartupWMClass and Terminal setting are
     # part of this contract. A widget-building session uses the same class.
