@@ -262,13 +262,15 @@ if ((${#imports[@]})); then
   stage=$(mktemp -d "$(dirname "$repo")/import.XXXXXX")
   if [[ -n $local_name ]]; then
     mkdir -m 700 "$stage/gnupg"
-    GNUPGHOME="$stage/gnupg" gpg --batch --quiet --no-default-keyring --keyring "$stage/omamobile.kbx" \
-      --import "$keyring/omamobile.gpg" 2>/dev/null || alarm_die "cannot read $keyring/omamobile.gpg"
+    # Convert the public keys for gpgv without starting an agent or modifying
+    # the builder's signing keyring. A separate step signs only local outputs.
+    GNUPGHOME="$stage/gnupg" gpg --batch --quiet --dearmor \
+      < "$keyring/omamobile.gpg" > "$stage/omamobile.gpg" || alarm_die "cannot read $keyring/omamobile.gpg"
     # verify_import_sig SIG FILE: the primary key behind a good signature must
     # be trusted and not revoked (a subkey's VALIDSIG names its primary last)
     verify_import_sig() {
       local status primary
-      status=$(GNUPGHOME="$stage/gnupg" gpgv --keyring "$stage/omamobile.kbx" --status-fd 1 -- "$1" "$2" 2>/dev/null) || return 1
+      status=$(GNUPGHOME="$stage/gnupg" gpgv --keyring "$ROOT/$stage/omamobile.gpg" --status-fd 1 -- "$1" "$2" 2>/dev/null) || return 1
       primary=$(awk '$2 == "VALIDSIG" {p=$NF} END {print p}' <<<"$status")
       [[ -n $primary && " ${trusted[*]} " == *" $primary "* && " ${revoked[*]} " != *" $primary "* ]]
     }
@@ -435,10 +437,11 @@ sign_and_index() {
   fi
 }
 
-# A changed pin is in the index before the first build, which resolves its
-# dependencies from it (omamobile-omarchy depends on omarchy)
-if ((pins_changed)); then
-  alarm_say "Indexing the pinned packages"
+# Imported pins must be available to the first build too. Otherwise a fresh
+# --local build resolves Settings against the external Omarchy version and
+# a repeat build can still point to filenames the import just replaced.
+if ((pins_changed || (${#imports[@]} && ${#build[@]}))); then
+  alarm_say "Indexing the pinned packages and imports"
   sign_and_index
 fi
 
@@ -466,6 +469,7 @@ for dir in "${build[@]}"; do
   # The package directory as it is (including gitignored prebuilt files the
   # PKGBUILDs install), minus makepkg's work directories and old packages.
   tar cf - --exclude="./$name/pkg" --exclude="./$name/src/build" --exclude='*.pkg.tar.*' \
+    --exclude='__pycache__' --exclude='*.pyc' \
     -C "$(dirname "$dir")" "./$name" | tar xf - -C "$work"
   out=$work/out && mkdir -p "$out"
   incheck=0

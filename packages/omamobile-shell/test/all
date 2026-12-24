@@ -21,6 +21,16 @@ if [ -n "$real_home" ] && [ "$(realpath -m -- "$HOME")" = "$(realpath -m -- "$re
 fi
 pass() { printf 'ok - %s\n' "$1"; }
 
+# A Python launch test can leave cache directories behind in a developer's
+# checkout. Test staging on an isolated copy so the source stays untouched.
+cp -a . "$fixture/cached"
+mkdir -p "$fixture/cached"/{bin,plugins,widgets/template}/__pycache__
+touch "$fixture/cached"/{bin,plugins,widgets/template}/__pycache__/test.pyc "$fixture/cached/bin/test.pyc"
+"$fixture/cached/install" "$fixture/staged"
+[[ -x $fixture/staged/usr/bin/omamobile-launch ]] || fail "a cached checkout still stages the launcher"
+[[ -z $(find "$fixture/staged" \( -name __pycache__ -o -name '*.pyc' \) -print -quit) ]] || fail "no host Python caches in the package"
+pass "the shell stages only source files when Python has cached a launcher or plugin"
+
 for manifest in plugins/*/manifest.json; do
   python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["id"].startswith("omamobile.")' "$manifest" \
     || fail "$manifest is valid JSON with an omamobile.* id"

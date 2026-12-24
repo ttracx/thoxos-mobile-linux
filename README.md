@@ -1,10 +1,10 @@
 # <img src="packages/thoxos-mobile/app/thoxos.svg" alt="" width="34"> ThoxOS Mobile
 
-**Developer preview 0.1.0** · Pixel 7 Pro (`cheetah`) · Linux ARM64
+**Developer preview 0.1.1** · Pixel 7 Pro (`cheetah`) · Linux ARM64
 
 ThoxOS Mobile puts ThoxMind on the home screen alongside Phone, Messages and Camera. Ask it to draft a reply, refine the wording or build a checklist. ThoxAssist runs locally through the existing Omamobile AI service. The app keeps the conversation in memory and leaves sending the message to you.
 
-**Source preview only.** No handset has booted this fork. The upstream installer erases user data and upstream reports that emergency calls do not work. Keep a separate emergency phone. Do not use the upstream web installer to try this fork.
+**Engineering image 2026.12.24-thox1.** The Pixel kernel, initramfs and ThoxOS filesystem reached the console login prompt in [ARM64 emulation](docs/CHEETAH-IMAGE.md). The modified image is unsigned. Physical boot and recovery remain unverified. The upstream installer erases user data and upstream reports that emergency calls do not work. Keep a separate emergency phone. Do not use the upstream web installer to try this fork.
 
 ## Start here
 

@@ -70,6 +70,16 @@ fetch || { cat "$t/log"; fail "fetch-published takes a trusted index and package
 [[ -f $t/got/foo-1-1-any.pkg.tar.zst && -f $t/got/foo-1-1-any.pkg.tar.zst.sig ]] || fail "the package comes with its signature"
 pass "fetch-published takes what a trusted key signed, with its .sig"
 
+# A valid signature followed by an unknown signer's signature can emit
+# VALIDSIG but still leave gpgv with a failing exit status.
+cp "$srv/omamobile.db.sig" "$t/good-index.sig"
+sign other "$srv/omamobile.db"
+cat "$t/good-index.sig" "$srv/omamobile.db.sig" > "$t/multiple.sig"
+mv "$t/multiple.sig" "$srv/omamobile.db.sig"
+if fetch; then fail "a failed gpgv status stops an index with an earlier valid signature"; fi
+grep -q 'index is not signed by a trusted' "$t/log" || { cat "$t/log"; fail "reports the index verification failure"; }
+pass "fetch-published checks gpgv's exit status even after a VALIDSIG"
+
 make_index other
 if fetch; then fail "refuses an index signed by an untrusted key"; fi
 grep -q 'index is not signed by a trusted' "$t/log" || { cat "$t/log"; fail "says the index is untrusted"; }
@@ -589,3 +599,36 @@ cmp -s "$r/staged-1-1-any.pkg.tar.zst.sig" "$t/staged-good.sig" \
 [[ $(ls -A "$R/out/panther/repo") == aarch64 ]] \
   || { ls -A "$R/out/panther/repo"; fail "leaves no staging folder after staged-.sig import"; }
 pass "build-packages --local --import verifies the staged .sig copy rather than DIR's, keeping the staged .sig bytes in the repository"
+
+# Import and build in a single invocation, as in the ThoxOS profile. The
+# first container needs an index that includes the imported pins, even with
+# an outdated index left over from a previous run. Stop at the container.
+cat >> "$R/tools/lib/alarm.sh" <<'EOF'
+alarm_fetch() { :; }
+alarm_build_image() { echo fixture; }
+EOF
+cat > "$t/bin-import/repo-add" <<'EOF'
+#!/bin/bash
+while [[ $1 == -* ]]; do [[ $1 == --key ]] && shift; shift; done
+printf '%s\n' "${@:2}" > "$1"
+ln -sf "$1" omamobile.db
+EOF
+cat > "$t/bin-import/docker" <<'EOF'
+#!/bin/bash
+[[ " $* " == *" HAVE_REPO=1 "* ]] || exit 2
+grep -qx 'pin-1-1-any.pkg.tar.zst' out/panther/repo/aarch64/omamobile.db || exit 2
+echo "verified imported pin before first build"
+exit 1
+EOF
+chmod +x "$t/bin-import/docker" "$t/bin-import/repo-add"
+mksigned "$t/pins" pin 1-1
+mkdir -p "$R/packages/first"
+printf 'pkgname=first\npkgver=1\npkgrel=1\narch=(any)\n' > "$R/packages/first/PKGBUILD"
+for state in stale fresh; do
+  if [[ $state == fresh ]]; then rm -f "$r"/omamobile.db*; fi
+  if run env PATH="$t/bin-import:$PATH" tools/build-packages --local panther --force --nocheck --import "$t/pins" packages/first; then
+    fail "the container stand-in should stop the build"
+  fi
+  grep -qx 'verified imported pin before first build' "$t/log" || { cat "$t/log"; fail "the first build sees imported packages ($state)"; }
+done
+pass "the first build resolves verified imports from a refreshed local index"

@@ -983,7 +983,7 @@ tinstall() {
 }
 tinstall --dry-run --unsigned || { cat "$t/out"; fail "install-phone in a bundle's tools/ installs that bundle"; }
 grep -q "would run: fastboot -s FAKE123 flash boot_b $BD/images/boot.img" "$t/out" || fail "from tools/ it uses the bundle's images"
-tinstall --verify-only --unsigned || { cat "$t/out"; fail "--verify-only passes a good bundle"; }
+FASTBOOT="$t/absent-fastboot" tinstall --verify-only --unsigned || { cat "$t/out"; fail "--verify-only passes a good bundle without device tools"; }
 [[ ! -s $t/fastboot.log ]] || fail "--verify-only never runs fastboot"
 grep -q 'the phone was not contacted' "$t/out" || fail "--verify-only says the phone was not contacted"
 cp "$BD/device.conf" "$t/bd-device.conf"

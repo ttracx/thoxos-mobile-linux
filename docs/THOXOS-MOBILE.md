@@ -1,4 +1,4 @@
-# ThoxOS Mobile 0.1.0
+# ThoxOS Mobile 0.1.1
 
 Developer preview · 24 December 2026
 
@@ -60,7 +60,11 @@ KERNEL_OUT=/absolute/path/to/cheetah/kernel-output tools/thoxos rootfs
 
 The development snapshot can change. Record the downloaded index, source revision, tool versions and output manifest per build. Verify signatures and the module release. Stop on any mismatch or missing package. Run `tests/thoxos-image /absolute/path/to/uncompressed.img` on the uncompressed ext4 filesystem. This read-only check needs debugfs and verifies the installed application, model digest, service and system identity. The local build commands have no flash action. Retain the last verified output separately and discard a failed staging tree.
 
-## Verification record
+## Engineering image
+
+The [Pixel 7 Pro validation record](CHEETAH-IMAGE.md) covers the 0.1.1 ARM64 image, its boot files, original inputs and the limits of virtual hardware. Its stable base and application-local Qt bindings differ from the normal local-channel build above. Do not apply package updates to this test image.
+
+## Earlier verification record (0.1.0)
 
 The following results cover the initial engineering build. The public package uses the [THOX website mark](../packages/thoxos-mobile/BRAND.md). See GitHub Actions for the status of the current branch.
 

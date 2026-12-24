@@ -1,0 +1,53 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Offline build and compare the five signed Omamobile 2026.11.24 boot files.
+# Usage: rebuild-boot REPO BUNDLE PACKAGE_CACHE NEW_OUTPUT_DIR
+# Source the pinned AOSP tools in OMAMOBILE_TOOLCHAIN. Dependencies are the
+# same as verify-boot, plus the mkbootimg Python scripts, fdtoverlay and zstd.
+# PACKAGE_CACHE holds both Arch packages from https://pkgs.omamobile.org/stable/aarch64/
+# with their .sig files. The output directory must not exist.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo=$(realpath -e "${1:?repository directory}")
+bundle=$(realpath -e "${2:?release bundle}")
+cache=$(realpath -e "${3:?downloaded package directory}")
+dest=${4:?new output folder}
+tc=$(realpath -e "${OMAMOBILE_TOOLCHAIN:?path to pinned tools}")
+[[ ! -e $dest && ! -L $dest ]]
+"$here/verify-boot" "$repo" "$bundle"
+t=$(mktemp -d)
+trap 'rm -rf -- "$t"' EXIT
+export GNUPGHOME=$t PYTHONDONTWRITEBYTECODE=1
+gpg --batch --dearmor <"$repo/packages/omamobile-keyring/omamobile.gpg" > "$t/trust.gpg"
+for name in mkbootimg/mkbootimg.py mkbootimg/gki/generate_gki_certificate.py; do
+  hash=$(awk -v file="$name" '$1=="b64"&&$2==file{print $3}' "$repo/tools/toolchain.lock")
+  [[ $hash =~ ^[a-f0-9]{64}$ ]]
+  printf '%s  %s\n' "$hash" "$tc/$name" | sha256sum -c -
+done
+verify_package() {
+  local file=$cache/$1
+  printf '%s  %s\n' "$2" "$file" | sha256sum -c -
+  gpgv --keyring "$t/trust.gpg" --status-fd 1 "$file.sig" "$file" > "$t/status"
+  grep -E '^\[GNUPG:\] VALIDSIG .* 20567593566EEEE2DD8864608632C8075EB94673$' "$t/status"
+  tar --zstd -xf "$file" -C "$t" usr/
+}
+verify_package linux-omamobile-7.3.0rc6.r906.g00860bdedea4-1-aarch64.pkg.tar.zst \
+  b6bd624d1bbe6db0d692a7d6159dd12cdeb2fbc7fbfc8ee3ab5fc34b3102ca5e
+verify_package omamobile-device-cheetah-0.1.63-1-aarch64.pkg.tar.zst \
+  5ab3312d482992c77e043a90e65d1a341e5a80b0ff90a078c5014b3600f207d3
+cmp "$bundle/device.conf" "$t/usr/share/omamobile/device.conf"
+ker=$t/usr/lib/modules/7.3.0-rc6-omamobile-g00860bdedea4
+dev=$t/usr/lib/omamobile/cheetah
+export MKBOOTIMG=$tc/mkbootimg/mkbootimg.py AVBTOOL=$tc/avb/avbtool.py
+"$repo/packages/omamobile-boot-update/lib/omamobile-boot-images" \
+  --descriptor "$repo/device/cheetah/device.conf" --kernel "$ker/vmlinuz" --dtbs "$ker/dtbs" \
+  --dtbo "$dev/dtbo.img" --initramfs "$dev/initramfs.cpio.lz4" --overlays "$dev/overlays" \
+  --out "$t/repacked" --avb-key "$tc/avb/test/data/testkey_rsa4096.pem"
+for x in boot init_boot vendor_boot vendor_kernel_boot dtbo; do
+  cmp "$t/repacked/$x.img" "$bundle/images/$x.img"
+  echo "ok - $x.img rebuilt identically"
+done
+mkdir -- "$dest"
+for x in boot init_boot vendor_boot vendor_kernel_boot dtbo; do
+  cp --sparse=always "$t/repacked/$x.img" "$dest/"
+done
